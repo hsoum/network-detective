@@ -1,0 +1,33 @@
+# API keys and local settings: never committed
+.env
+# Python virtual environments
+.venv/
+venv/
+# Python bytecode caches
+__pycache__/
+*.pyc
+# LaTeX build files (the PDF itself stays tracked so teammates can read it)
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+# Raw per-run logs, too large for git; summaries go in results/*.csv
+results/**/raw/
+# Editor and OS clutter
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+# Beamer build files
+*.nav
+*.snm
+*.vrb
+# Test runner cache
+.pytest_cache/
+# Runs of the demo's live mode: kept on this computer, not results
+demo/live_runs/

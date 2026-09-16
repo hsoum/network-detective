@@ -1,0 +1,36 @@
+[project]                                                    # this repository as one Python project
+name = "network-detective"                                   # project name, used by uv only
+version = "1.0.0"                                            # bumped when the frozen method changes (see docs/DESIGN.md)
+description = "Cost-aware network fault diagnosis, repair and verification on NIKA"  # one line for package metadata
+requires-python = ">=3.12"                                   # same floor as NIKA
+dependencies = [                                             # needed by every stream
+    "numpy>=2.0",                                            # belief vectors, likelihood tables, bootstrap
+    "scipy>=1.13",                                           # Wilcoxon signed-rank test, least-squares fits
+    "pandas>=2.2",                                           # result tables and per-fault breakdowns
+    "matplotlib>=3.9",                                       # report figures
+    "tiktoken>=0.7",                                         # fixed tokenizer for output tokens (reading effort R3)
+]
+
+[project.optional-dependencies]                              # installed only when the model arms run
+llm = [                                                      # arm C (language model) and arm D (Jev)
+    "anthropic>=0.40",                                       # arm C when the key is an Anthropic key
+    "openai>=1.50",                                          # arm C when the key is an OpenAI key
+    "httpx>=0.27",                                           # arm D, plain HTTP calls to the Jev endpoint
+]
+
+[dependency-groups]                                          # development-only tools
+dev = ["pytest>=8.0"]                                        # offline unit tests and the live smoke tests
+
+[tool.uv]                                                    # resolver settings
+exclude-newer = "2026-09-30T00:00:00Z"                       # resolve as of this date, so a fresh clone gets the same versions
+
+[tool.pyright]                                               # editor type checker settings
+extraPaths = ["."]                                           # the repository root is the import root (contracts, lab, faults...)
+venvPath = "."                                               # the uv virtualenv lives in the repository
+venv = ".venv"                                               # its folder name
+
+[tool.pytest.ini_options]                                    # test runner settings
+pythonpath = ["."]                                           # import contracts, lab, faults, tools... from the repository root
+testpaths = ["tests"]                                        # all tests live in tests/
+markers = ["live: needs a running NIKA campus_lan session (skipped by default)"]  # network tests are opt-in
+addopts = "-m 'not live'"                                    # plain `pytest` never touches the lab
