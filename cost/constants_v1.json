@@ -1,0 +1,210 @@
+{
+  "version": "v1.0",
+  "frozen": "2026-10-14",
+  "design": "docs/DESIGN.md section 6.7 (constants), 6.3 (reading effort), 6.6 (tau bounds), 7.1 (loop limits)",
+  "note": "Frozen. Never edit this file: a change creates constants_v1.1.json plus an entry in docs/DEVIATIONS.md. cost/fit.py writes fitted values to constants_v1_fitted.json instead.",
+  "constants": {
+    "a": {
+      "symbol": "a",
+      "meaning": "R2 start-up time of reading one test output",
+      "unit": "s",
+      "fallback": 1.2,
+      "fitted": null,
+      "source": "Kieras 2001, one mental operator (DESIGN 6.3 fallback). Fitted to results/reading_study.csv when it has at least min_readings_for_fit timed readings (DESIGN 6.3, D5).",
+      "sweep": [0.5, 2.0],
+      "sweep_kind": "multiplier"
+    },
+    "b_vs": {
+      "symbol": "b_vs",
+      "meaning": "R2 scanning time per output line",
+      "unit": "s/line",
+      "fallback": 0.08,
+      "fitted": null,
+      "source": "Cockburn et al. 2007, visual search (DESIGN 6.3 fallback). Fitted as for a.",
+      "sweep": [0.5, 2.0],
+      "sweep_kind": "multiplier"
+    },
+    "b_hh": {
+      "symbol": "b_hh",
+      "meaning": "R2 decision time per bit of choice (log2 of the number of labels a tool can return)",
+      "unit": "s/bit",
+      "fallback": 0.08,
+      "fitted": null,
+      "source": "Cockburn et al. 2007, Hick-Hyman decision time (DESIGN 6.3 fallback). Fitted as for a.",
+      "sweep": [0.5, 2.0],
+      "sweep_kind": "multiplier"
+    },
+    "t_tok": {
+      "symbol": "t_tok",
+      "meaning": "R3 reading time per output token",
+      "unit": "s/token",
+      "fallback": null,
+      "fallback_rule": "(60 / words_per_minute) * words_per_token, with words_per_token measured on the tuning runs of our own bank (cost.model.words_per_token)",
+      "fitted": null,
+      "source": "Brysbaert 2019, 238 words per minute (DESIGN 6.3 fallback). Fitted to results/reading_study.csv as for a.",
+      "sweep": [0.5, 2.0],
+      "sweep_kind": "multiplier"
+    },
+    "words_per_minute": {
+      "meaning": "silent reading speed of an adult, used only by the t_tok fallback rule",
+      "unit": "words/min",
+      "value": 238,
+      "source": "Brysbaert 2019 (DESIGN 6.3)"
+    },
+    "words_per_token": {
+      "meaning": "default words per token, used by the t_tok fallback only when the bank outputs are not supplied (a WARNING is logged). Our command outputs are token-dense: the healthy user check is 20 words and 77 tokens.",
+      "unit": "words/token",
+      "value": 0.75,
+      "source": "common rule of thumb for English prose; replaced by the value measured on the tuning bank"
+    },
+    "min_readings_for_fit": {
+      "meaning": "timed readings needed before the fitted reading constants replace the fallback",
+      "unit": "readings",
+      "value": 60,
+      "source": "DESIGN 6.3"
+    },
+    "C_nom_bps": {
+      "symbol": "C_nom",
+      "meaning": "nominal link capacity: converts bytes x hops into link-seconds (lambda_U = 8 / C_nom) and sets the traffic cap",
+      "unit": "bit/s",
+      "value": 1000000000,
+      "source": "design value for a campus link; the emulated veth links have no capacity of their own (DESIGN 6.4)",
+      "sweep": [100000000, 10000000000],
+      "sweep_kind": "absolute",
+      "sweep_note": "0.1 and 10 Gbit/s"
+    },
+    "cap_fraction": {
+      "symbol": "cap",
+      "meaning": "a test whose average sending rate exceeds this share of C_nom is removed from the candidate set",
+      "unit": "fraction of C_nom",
+      "value": 0.01,
+      "source": "VScope precedent, 1 percent = 10 Mbit/s (DESIGN 6.4)",
+      "sweep": [0.001, 0.1],
+      "sweep_kind": "absolute",
+      "sweep_note": "0.1 and 10 percent of C_nom"
+    },
+    "rho_h_usd_per_h": {
+      "symbol": "rho_h",
+      "meaning": "price of one hour of operator time: converts the agent's token bill into seconds",
+      "unit": "USD/h",
+      "value": 50,
+      "source": "assumed (DESIGN 6.5)",
+      "sweep": [10, 250],
+      "sweep_kind": "absolute"
+    },
+    "T_h_s": {
+      "symbol": "T_h",
+      "meaning": "human handling time when the agent escalates (c_esc); service counts as restored this long after the hand-over",
+      "unit": "s",
+      "value": 900,
+      "source": "assumed (DESIGN 6.5)",
+      "sweep": [300, 1800],
+      "sweep_kind": "absolute"
+    },
+    "omega": {
+      "symbol": "omega",
+      "meaning": "weight of one user-second of outage against one operator-second",
+      "unit": "dimensionless",
+      "value": 1,
+      "source": "assumed (DESIGN 6.5)",
+      "sweep": [0, 0.1, 10],
+      "sweep_kind": "absolute"
+    },
+    "K_max": {
+      "meaning": "most tests one incident may run before the agent escalates",
+      "unit": "tests",
+      "value": 20,
+      "source": "DESIGN 7.1"
+    },
+    "J_max": {
+      "meaning": "most failed repairs before the agent escalates",
+      "unit": "repairs",
+      "value": 3,
+      "source": "DESIGN 7.1"
+    },
+    "eig_min_bits": {
+      "meaning": "escalate when no available test carries at least this much expected information",
+      "unit": "bit",
+      "value": 0.01,
+      "source": "DESIGN 7.1"
+    },
+    "tau_bounds": {
+      "meaning": "clip range of the cost-dependent repair threshold tau(r)",
+      "unit": "probability",
+      "value": [0.70, 0.99],
+      "source": "DESIGN 6.6"
+    },
+    "tau_fixed": {
+      "meaning": "the fixed repair thresholds compared in the experiments",
+      "unit": "probability",
+      "value": [0.7, 0.8, 0.9, 0.95],
+      "source": "DESIGN 1 (H1) and 6.6"
+    },
+    "settle_percentile": {
+      "meaning": "percentile of the measured time-to-stable-service used as the settling wait T_settle(r)",
+      "unit": "percent",
+      "value": 95,
+      "source": "DESIGN 5"
+    },
+    "verify_fail_smoothing": {
+      "meaning": "pseudo-counts added to both outcomes (fails, passes) of every measured P(verify fails | fault, repair), so a rate of 0/5 or 1/1 never zeroes a hypothesis for good",
+      "unit": "pseudo-counts",
+      "value": 0.5,
+      "source": "implementation choice, NOT in DESIGN: 7.1 uses the raw measured rates, but the repair matrix has 1 to 15 rows per pair. Set to 0 to use raw rates."
+    }
+  },
+  "alpha": {
+    "note": "The likelihood smoothing alpha is chosen by leave-one-instance-out log-loss on tuning data (DESIGN 7.1) inside tools/likelihood.py and stored in results/tables_v1.json, not here."
+  },
+  "verify_check": {
+    "meaning": "the verification step is the user check on the ticket PC; its reading effort is charged to every repair as c(verify) = measured seconds + R(verify)",
+    "lines": 6,
+    "tokens": 77,
+    "n_labels": 6,
+    "source": "healthy user-check output captured live on 2026-10-14 (reproduced in tests/test_lab_user_check.py): 6 lines, 77 tokens under tiktoken cl100k_base; 6 labels from lab.UserCheck (ok, no_address, dns_fail, connect_fail, dns_slow, slow)"
+  },
+  "providers": {
+    "none": {
+      "meaning": "Bayesian arms A, B, E and Ex*: the agent costs its measured CPU seconds, no tokens"
+    },
+    "anthropic": {
+      "usd_per_mtok_in": null,
+      "usd_per_mtok_out": null,
+      "price_date": null,
+      "source": "fill from the provider's dated price list when the key exists (DESIGN 6.5); cost.model refuses to guess a price"
+    },
+    "openai": {
+      "usd_per_mtok_in": null,
+      "usd_per_mtok_out": null,
+      "price_date": null,
+      "source": "fill from the provider's dated price list when the key exists (DESIGN 6.5); cost.model refuses to guess a price"
+    },
+    "jev": {
+      "usd_per_mtok_in": null,
+      "usd_per_mtok_out": null,
+      "price_date": null,
+      "source": "fill from Jev's dated price list when the endpoint exists (DESIGN 6.5); cost.model refuses to guess a price"
+    }
+  },
+  "effort_units": {
+    "meaning": "the work plan's 1 to 5 effort units (prototype TOOLS table, sim3.py), assigned to our 15 tools through the nearest taxonomy entry. Used only when CostModel(use_effort_units=True) for the sensitivity analysis (DESIGN 9.3 item 6).",
+    "taxonomy_units": {"dig": 1, "ping": 1, "ping_big_df": 1, "ip_route": 1, "tc_stats": 1, "ip_neigh": 1, "ss_tcp": 1, "host_cpu": 1, "ospf_nbrs": 2, "nft_rules": 2, "dhcp_lease": 2, "iperf3": 3, "capture": 5, "dig_authoritative": 1, "resolv_conf": 1, "dig_query_time": 1, "dig_answer_check": 1, "ospf_interface": 2, "frr_process": 2, "ip_addr": 1, "ping_gateway": 1, "link_counters": 1, "ping_loss_pattern": 2, "tracepath": 2, "top_talkers": 2, "arping_dup": 1},
+    "map": {
+      "dig_name": {"nearest": "dig", "units": 1, "why": "same command: dig of the service name"},
+      "dig_server": {"nearest": "dig_authoritative", "units": 1, "why": "dig aimed at the DNS server itself"},
+      "resolv_conf": {"nearest": "resolv_conf", "units": 1, "why": "same command: cat /etc/resolv.conf"},
+      "curl_web": {"nearest": "iperf3", "units": 3, "why": "judgement call: the only taxonomy entry that measures an end-to-end transfer; curl times a 263 KB download"},
+      "ping_web": {"nearest": "ping", "units": 1, "why": "same command: a ping burst to the service address"},
+      "ping_gateway": {"nearest": "ping_gateway", "units": 1, "why": "same command: ping of the intended gateway"},
+      "route_default": {"nearest": "ip_route", "units": 1, "why": "default route (and address) of the PC"},
+      "traceroute_web": {"nearest": "tracepath", "units": 2, "why": "hop-by-hop path discovery"},
+      "mtr_web": {"nearest": "ping_loss_pattern", "units": 2, "why": "20 probes with per-hop loss; tracepath would give the same 2 units"},
+      "nstat_pc": {"nearest": "link_counters", "units": 1, "why": "kernel error counters (checksum errors); ss_tcp would give the same 1 unit"},
+      "ospf_neighbors_path": {"nearest": "ospf_nbrs", "units": 2, "why": "same command: vtysh show ip ospf neighbor"},
+      "routes_path": {"nearest": "ospf_nbrs", "units": 2, "why": "judgement call: same access path (vtysh on a router) rather than the host-side ip_route"},
+      "link_counters_path": {"nearest": "link_counters", "units": 1, "why": "same command: ip -s link, here on the path routers"},
+      "tc_services": {"nearest": "tc_stats", "units": 1, "why": "same command: tc -s qdisc"},
+      "named_status": {"nearest": "frr_process", "units": 2, "why": "process-presence check with pgrep"}
+    }
+  }
+}
