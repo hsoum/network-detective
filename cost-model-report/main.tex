@@ -1,0 +1,870 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Packages ----------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs,tabularx,array}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\newtheorem{proposition}{Proposition}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\newcommand{\EIG}{\mathrm{EIG}}
+\newcommand{\inc}{\mathrm{inc}}
+
+\tikzset{
+  box/.style   = {draw, rounded corners=2pt, align=center, inner sep=4pt, fill=white, font=\small},
+  comp/.style  = {box, text width=2.6cm, minimum height=1.0cm},
+  wide/.style  = {box, text width=11.5cm},
+  side/.style  = {box, text width=2.6cm, font=\footnotesize},
+  arrow/.style = {-{Stealth[length=2.2mm]}, thick}
+}
+
+\title{\textbf{Pricing Diagnostic Tests for Cost-Aware Network Fault Diagnosis}\\[4pt]
+\large A Structured Literature Review and a Candidate Cost Model}
+\author{Aboubakr Hichem SOUMATI\\[2pt]
+\small Computer Networks (MESIIN475226), ESILV --- Final project: \emph{AI Network Detective}\\
+\small Supervisor: Dr.\ Hrishikesh Dutta}
+\date{Interim deliverable --- 2 October 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent My diagnosis agent chooses its next network test by the information the test is
+expected to give divided by its cost, so the cost decides which test runs. In the current
+prototype each of the 26 tools has a hand-picked cost from 1 to 5 that mixes running time with
+the effort of reading the output, and no rule says how the two combine. Before fixing a formal
+cost function, I searched the literature in five strands: troubleshooting and cost-sensitive
+diagnosis, network probing and operations, the effort of reading and interpreting output,
+the running cost of language-model agents, and the combination of unlike cost components. The
+diagnosis strands agree that a cost is one additive number per action on a single scale,
+minimised in expectation over the current belief. Grounded costs are rare: most studies assign
+unit or random values, one network study timed its diagnosis and repair actions, and the other
+grounded values come from fee schedules, standard times or expert judgement. Reading effort is
+modelled in human--computer interaction as time that grows with the amount scanned and with the
+number of alternatives decided between, but I found no model for command-line or network-tool
+output. From these results I propose a three-level cost model, four candidate definitions of
+reading effort, and a measurement and sensitivity-analysis plan. Of the eight design decisions
+the model depends on, one is settled: a repair is made once the belief in its cause reaches a
+threshold that rises with the repair's expected cost.
+\end{abstract}
+
+\noindent\textbf{Keywords:} sequential fault diagnosis; test cost; reading effort;
+cost-sensitive troubleshooting; multi-criteria aggregation; LLM agents.
+
+% =====================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Diagnosing a network fault is a sequence of choices: which test to run next, when to stop
+testing and repair, and when to hand the incident to a human. My final project, \emph{AI
+Network Detective}, studies an agent that makes these choices on an emulated campus network
+built with the NIKA testbed \citep{nika2025}. The agent keeps a probability distribution over
+25 candidate root causes, runs the test with the highest expected information gain
+\citep{lindley1956} per unit of cost, repairs once one cause reaches a probability threshold
+$\tau$, and then verifies that the service is restored.
+
+The selection rule divides by a cost, so the cost changes the agent's behaviour, not only its
+score. In the prototype presented with the work plan, every one of the 26 tools carries a
+hand-picked cost between 1 and 5 ``effort units'' (for example, \texttt{dig} costs 1 and a
+30-second packet capture costs 5). Each unit is meant to combine the tool's running time with
+the effort of reading its output, but nothing defines that effort or how the two parts add up.
+The other prices are also assumptions: a repair costs 3, a wrong repair causes a new failure
+with probability 0.3 at a clean-up cost of 5, and escalation to a human costs 10. The points I
+noted after the work-plan presentation (28 September 2026) ask for a formal definition of reading effort, written as
+equations; for the role of the user side, the number of scripts, complexity and the network
+design; for per-component weights combined into one cost function; and for confidence intervals
+and a trade-off analysis.
+
+This report answers one question before any of those design decisions is taken: \emph{how does
+the literature define and ground the cost of a diagnostic action, and what does that imply for
+a formal cost function?} I split it into five research questions:
+\begin{description}[font=\normalfont\bfseries,leftmargin=1.2cm,style=nextline]
+  \item[RQ1] Which objective do test and repair costs feed into?
+  \item[RQ2] Which components make up the cost of one test, and how are their values grounded?
+  \item[RQ3] How is the effort of reading and interpreting an output formalised and measured?
+  \item[RQ4] How do user impact and network topology enter the cost of a test or an incident?
+  \item[RQ5] How are an agent's own running cost and unlike cost components combined into one
+             cost, and how is the result checked?
+\end{description}
+
+No single body of work answers this question: diagnosis papers mostly assume their costs, while
+the effort of reading an output is studied in human--computer interaction and, for language-model
+agents, in token accounting. I therefore searched five strands separately and synthesised them by
+sub-problem.
+
+The report makes four contributions: (C1) a structured search over five literature strands,
+documented so that it can be repeated (\cref{sec:method}); (C2) a synthesis organised by
+sub-problem, ending in a precisely named gap (\cref{sec:sota,sec:gap}); (C3) a candidate
+three-level cost model with four candidate definitions of reading effort (\cref{sec:model});
+and (C4) a measurement, sensitivity and uncertainty plan together with the eight decisions it
+depends on, one of which is settled (\cref{sec:plan,sec:decisions}). Limitations close the report (\cref{sec:limits}).
+
+% =====================================================================
+\section{Method}
+\label{sec:method}
+
+\paragraph{Lens and scope.}
+I organised the review by \emph{problem decomposition}: the cost function splits into
+sub-problems (objective, test components, reading effort, user impact and topology, agent
+cost, aggregation), and each was searched as a separate strand. This lens fits because its
+synthesis question, \emph{which sub-problem remains weakly supported?}, is the design question
+of the project. All searches were run on 2 October 2026.
+
+\paragraph{Keyword register and queries.}
+For each strand I first wrote a concept inventory and turned it into query blocks, combining
+alternatives with OR inside a block and essential concepts with AND between blocks
+(\cref{tab:keywords}). Each strand started with a high-recall query, inspected a sample to learn
+the terms authors actually use, and was then narrowed; where a query was changed (strands 2 to 4), the
+change was versioned with its reason. Two examples: in strand~2 a full-text query returned 13,863 records and was
+replaced by a title-and-abstract query that returned 134; in the same strand, quoting the
+phrases of a survey query reduced 8,174 noisy hits to 25.
+
+\begin{table}[tb]
+\centering
+\small
+\caption{Keyword register: concept blocks per strand (OR inside a cell, AND between columns).}
+\label{tab:keywords}
+\begin{tabularx}{\textwidth}{@{}l L L L@{}}
+\toprule
+Strand & Entity & Phenomenon & Setting or method \\
+\midrule
+1 Troubleshooting & test, observation, repair, action & cost, expected cost of repair & troubleshooting, sequential fault diagnosis, cost-sensitive classification \\
+2 Probing and operations & probe, probing, measurement & cost, overhead, intrusiveness & fault localisation, diagnosis, network monitoring, incident \\
+3 Reading effort & output, display, log, observation & effort, time, workload & model, law, GOMS, equation; LLM, agent, token, context \\
+4 Agent cost & LLM agent, tool call & cost, budget, tokens, Pareto & benchmark, evaluation, cost-aware tool use \\
+5 Aggregation & criteria, weights & normalisation, rank reversal, sensitivity & multi-criteria analysis, weighted sum, multi-objective \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Routes.}
+Every strand used at least two complementary routes plus citation chaining. The broad routes
+were the OpenAlex index, the arXiv API and general web search; the specialist routes were the
+ACM Digital Library, USENIX, IEEE Xplore and the ACL Anthology, reached through
+domain-restricted search. Backward chaining followed the reference lists of key papers, and
+forward chaining used OpenAlex's ``cites'' filter. Semantic Scholar was rate-limited
+(HTTP 429) and was replaced by OpenAlex; several publisher sites (ScienceDirect, Springer,
+INFORMS) were paywalled, so author copies or archived copies were used where they existed.
+Representative queries are listed in \cref{app:log}.
+
+\paragraph{Eligibility.}
+Inclusion criteria and filters were set per strand before screening. Strands 1 and 2 used no
+date filter, because their foundational definitions date from the 1990s and 2000s; strand 3
+admitted human--computer interaction work of any year and language-model work from 2023 onwards;
+strand 4 was limited to English work from 2022 onwards; and strand 5 to English work of any
+year. A source was included if it gave a
+definition, an equation or values for the cost of a test, probe, repair, incident or agent
+run; a quantitative model of reading, searching or deciding on presented information; or a
+method for aggregating, weighting or checking costs. I kept two exclusion reasons apart:
+\emph{not relevant to the question} (for example, imbalance-only classification papers or
+log-structured file systems) and \emph{relevant but methodologically weak} (for example,
+non-peer-reviewed guides, single-author short preprints, or one small case study). Exclusion
+reasons were recorded by example rather than counted per reason.
+
+\paragraph{Verification and appraisal.}
+A claim is attributed to a source in this report only if I opened its full text (or, where
+stated, its abstract). Sources known only through a secondary citation were excluded from the
+synthesis. Conference ranks were checked on the CORE portal where possible; journal quartiles
+could not be checked because the SCImago site refused access. Preprints from 2025--2026 are
+included as evidence of current practice and named as preprints.
+
+\paragraph{Flow.}
+\Cref{tab:flow} reports the counts per strand as logged. Across strands, 98 sources were kept at
+screening. Only sources read in full text are cited for a claim, except two read as abstracts,
+which are marked where they are cited. The counts overlap, because a source can serve several
+strands (for example, FrugalGPT appears in strands~3
+and~4).
+
+\begin{table}[tb]
+\centering
+\small
+\caption{Records per strand, as logged on 2 October 2026 (approximate where marked
+$\approx$; n/r = not recorded separately). Kept counts the sources retained after screening; brackets give sources retained but not opened, which are not cited.}
+\label{tab:flow}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Strand & Retrieved & Deduplicated & Screened & Full text & Kept \\
+\midrule
+1 Troubleshooting       & $\approx$430   & $\approx$400   & $\approx$200 & 14 & 14 (+8 not opened) \\
+2 Probing and operations & n/r           & n/r            & $\approx$300 & $\approx$30 & 22 (+1 not opened) \\
+3 Reading effort        & $\approx$2{,}990 & $\approx$2{,}900 & $\approx$320 & 22 & 18 (+2 not opened) \\
+4 Agent cost            & $\approx$240   & $\approx$200   & $\approx$60  & 19 & 19 \\
+5 Aggregation           & $\approx$200 titles & $\approx$120 & n/r       & 16 of 34 & 14 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{State of the art}
+\label{sec:sota}
+
+\Cref{tab:matrix} summarises the synthesis; the subsections that follow give the evidence for
+each row.
+
+\begin{table}[tb]
+\centering
+\small
+\caption{Synthesis matrix: how each sub-problem of the cost function is handled in the
+reviewed literature.}
+\label{tab:matrix}
+\begin{tabularx}{\textwidth}{@{}P{2.5cm} L P{2.3cm} L@{}}
+\toprule
+Sub-problem & Usual treatment & Usual unit & How values are grounded \\
+\midrule
+Objective (RQ1) & Expected sum of action costs until repair or hand-over & time or money & follows from the action costs \\
+Test components (RQ2) & One scalar per test, sometimes a weighted sum of time, risk, money, user inconvenience & time, money, abstract units & mostly unit or random; measured in one network study; fees, standard times or experts elsewhere \\
+Reading effort (RQ3) & Time added over operators: linear in items scanned, logarithmic in alternatives; tokens for LLM readers & seconds, tokens & laboratory fits on menus and keyboards; none for command-line output \\
+User impact, topology (RQ4) & Capped in production; priced in theory by hops, bytes or user-minutes & counts, bytes, user-minutes & operator rules of thumb, regulation, measured overhead \\
+Agent cost (RQ5) & Tokens priced at a dated rate; reported as a cost--accuracy frontier or under a budget & tokens, dollars, seconds & logged per run \\
+Aggregation (RQ5) & Weighted sum on a common scale, fixed or swing weights, sensitivity analysis; constraint for safety & dimensionless & elicited or surrogate weights \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{The objective: expected cost until the system works (RQ1)}
+
+The troubleshooting literature treats cost as additive over actions and minimises its
+expectation under the current belief about the fault. \citet{heckerman1994} define an
+observation cost $C^o$, a repair cost $C^r$ and a service-call cost $C^s$, and minimise the
+expected cost of repair (ECR); a service call becomes the best action when $1/C^s$ exceeds every
+$p_i/C^{or}_i$, where $C^{or}_i$ is the cost of observing component $i$ plus, if it is faulty,
+repairing it. When there is a single fault and costs do not depend on earlier actions,
+acting on components in decreasing order of $p_i/C^o_i$ is optimal \citep{breese1996}. \citet{warnquist2015}
+writes the general case as a recursion,
+\begin{equation}
+  \mathrm{ECR}^*(s) = \min_a \Big[\mathrm{cost}(a,s) + \sum_o \Pr(o\mid a,s)\,\mathrm{ECR}^*(s_{o,a})\Big],
+  \label{eq:ecr}
+\end{equation}
+which admits state- and order-dependent costs, and \citet{littman2004} use the same form for
+network repair with a cost $c(s,a)$ that depends on both the action and the fault. For this
+project, the cost of an incident belongs to this family, and escalation to a human is the
+service call, with a published rule for when to take it. That rule is a probability bar that
+depends on costs, the form I adopt for repairs in \cref{sec:repair}.
+
+The ratio rule that my agent uses is a policy, not the objective. \citet{golovin2011} state the
+greedy rule $e^*\in\arg\max_e \Delta(e\mid\psi)/c(e)$ for additive costs, and
+\citet{golovin2010} show that greedy selection by information gain can cost
+$\Omega(n/\log n)$ times the optimum. In networks, \citet{lee2007} choose the node to check
+first by a probability-over-cost ratio. The consequence is that the quantity to report is the
+expected cost to restoration; information gain per cost is one way of choosing tests, to be
+compared with others.
+
+Cost-sensitive classification ends differently: it stops at a label and charges a
+misclassification cost on top of the test costs \citep{turney1995,bayerzubek2005}, sometimes
+traded against test cost by a weight $\lambda$ \citep{janisch2019}. My loop ends with a
+verified repair, and a wrong diagnosis is already paid through the extra repair and its side
+effects, so the troubleshooting form fits it better.
+
+\subsection{What one test costs, and where the numbers come from (RQ2)}
+
+Several sources decompose the cost of a step into components. \citet{skaanning2000} prices each
+troubleshooting step as $C=\alpha T+\beta R+\gamma M+\delta I$ (time, risk of breaking something
+else, money and the user's inconvenience), with values and weights elicited from experts; this
+is the closest precedent for weighting each component of a test. \citet{pattipati1997} measure
+test cost ``in terms of time, manpower requirements, or other economic factors'', and
+\citet{stern2016} add a repair overhead that covers preparing the system and testing it after
+the repair, which matches my verification step. \Citet{turney2000} distinguishes constant test
+costs from conditional ones, including a group of tests that share a common set-up cost; in
+networking terms, logging into a router once makes the next command on it cheaper.
+\citet{ottosen2010} model such shared set-ups as cost clusters and note that once costs depend on
+what was done before, the simple ordering by probability over cost loses its optimality, whereas
+\citet{breese1996} explicitly assume costs that do not depend on earlier actions.
+
+The values themselves are grounded in four ways. They are measured: \citet{littman2004} take
+elapsed time as the cost and time each action under fault injection (a ping costs 50 or 250\,ms
+depending on the fault; an IP repair costs 20{,}000\,ms). They come from administrative tables:
+\citet{turney1995} uses a provincial medical fee schedule and notes that ``relative costs are
+important, not the absolute costs'', and \citet{warnquist2015} uses workshop standard times.
+They are elicited from experts \citep{skaanning2000}. Most often they are simply assumed:
+\citet{esmeir2008} found only five UCI datasets with assigned test costs and drew the rest at
+random in $[1,100]$, and tool-learning benchmarks draw tool costs from 1 to 10
+\citep{zheng2024btp} or from 15 to 25 \citep{liu2025costbench}. My current effort units are in
+the assumed class; measured running time on the testbed would move them into the class of
+\citet{littman2004}, the only network precedent I found.
+
+\subsection{Reading and interpretation effort (RQ3)}
+
+The diagnosis literature names the human effort of reading results, but none of the sources I
+found measures it.
+\Citet{turney2000} lists human--computer interaction costs and states that he is not aware of
+any attempt to measure them; \citet{skaanning2000} includes the user's inconvenience as an
+elicited score, and \citet{littman2004} note that user-impact costs could be added but that the
+difficulty is how to measure them.
+
+Human--computer interaction models do define effort, always as time added over elementary
+operations. The keystroke-level model gives a mental-preparation operator fitted at 1.35\,s,
+and it explicitly leaves out the time to read a task from a page \citep{card1980}; a practitioner
+guide recommends 1.2\,s \citep{kieras2001}. A meta-analysis of 190 studies puts silent reading of
+English non-fiction between 175 and 300 words per minute, around 238 on average
+\citep{brysbaert2019}. For menus, visual search time grows linearly with the number of items
+(about 0.08\,s per item) and decision time with the information in bits, following the
+Hick--Hyman law (about 0.08\,s per bit); users move from the first regime to the second as they
+gain expertise \citep{cockburn2007}. Information-foraging theory writes the rate of gain as
+$g(t)=N_R\,t/(N_T\,t_s+N_R\,t_h)$, where every one of the $N_T$ items costs a scanning time $t_s$
+and every relevant item a handling time $t_h$ \citep{pirolli1995}. Two quantities therefore
+recur: how much must be scanned, and how many alternatives must be decided between.
+
+Two warnings follow. Workload questionnaires such as NASA-TLX produce a weighted rating from six
+subscales \citep{nasatlx1986}; they need a person and cannot be computed from a tool's output.
+And length alone may not predict effort: in AI-assisted programming, verifying suggestions took
+22.4\% of session time, yet suggestion length did not differ between suggestions that were
+verified and those that were deferred \citep{mozannar2024}; for source code, a complexity metric
+correlated only moderately ($r=0.54$) with comprehension time \citep{munozbaron2020}.
+
+For language-model agents, reading cost is counted in tokens. Query cost is linear in input and
+output tokens \citep{chen2023frugalgpt}; AIOpsLab treats tokens as ``an indicator of the cost''
+and observes that telemetry dumped with \texttt{cat} can overwhelm the model's context
+\citep{chen2025aiopslab}; one preprint calls token cost the agent's ``internal cognitive
+effort'' \citep{liu2025bats}. Tool observations can make up about 84\% of a turn's tokens in a
+workshop study \citep{lindenbauer2025}, but in another preprint cuts in tool-output tokens tracked the bill
+weakly ($r=0.15$) \citep{weinberger2026}. Length also costs accuracy:
+SWE-agent solved 18.0\% of tasks with a 100-line file viewer and 12.7\% when shown the full file
+\citep{yang2024swe}, and, according to the abstracts of two studies, long inputs
+degrade answers even on simple tasks \citep{liu2024lost,levy2024}. For an agent, a long output is therefore expensive twice: in money
+and in the quality of the next decision.
+
+\subsection{User impact and network topology (RQ4)}
+
+Probing theory prices tests by counting. Probe-selection work counts probes and probe stations
+and calls active probing ``invasive'' \citep{brodie2001,natu2006}; a probe can be priced by the
+hop count of its route \citep{bejerano2003}, by the number of probe packets per physical link
+\citep{tang2003}, or by polling bytes \citep{su2014}; and link-monitoring work lists ``cost
+specified by the network component'' among the cost types in use \citep{zheng2010}.
+\citet{lee2007} give each node its own checking cost, set from personnel hours and wages or test
+equipment, so that a backbone link costs more than a client host. These are the published forms
+of a cost that depends on the network design.
+
+Production systems cap disturbance instead of pricing it. VScope keeps probe traffic at or below
+1\% of link capacity, with limits supplied by the operator's team \citep{zhao2009}. The 007 system
+caps switch replies at 100 ICMP messages per second and derives the probing rate from the number
+of switches in each tier \citep{arzani2018}. Pingmesh measured its own overhead (0.26\% CPU,
+under 45\,MB of memory) and still fixes at least 10\,s between probes and at most 20 switch
+reloads per day \citep{guo2015}; NetBouncer describes its probing interval as a three-way
+trade-off between accuracy, probing cost and localisation speed \citep{tan2019}. The ``user
+side'' can therefore enter my model either as a price or as a constraint on which tools may run.
+
+At the level of an incident, operations work prices impact multiplied by duration: the cost of
+an hour of downtime from the share of employees and revenue affected \citep{patterson2002}; user
+minutes, the outage duration times the users potentially affected, which US regulation uses as a
+reporting threshold together with a 30-minute minimum \citep{fcc47cfr}; traffic lost over the
+failure \citep{gill2011}; staged service-level penalties \citep{alipourfard2019}; or the share
+of traffic at risk, the ``blast radius'' \citep{krishnaswamy2022}. On a hospital campus network,
+the expected loss of each node has been computed as the probability that the node is cut off
+times the hourly productivity of its users \citep{estepa2019}. Repairs carry their own risk:
+NetPilot evaluates candidate mitigations by their side effects on servers, lost packets and
+link utilisation \citep{wu2012}; maintenance caused 17\% of incidents in one large operator's
+records \citep{meza2018}; and change failure rate is a standard DORA delivery metric
+\citep{dora2025}. My draft has no term for the users' outage time during diagnosis, and none of
+these sources gives a probability that a wrong repair creates a new failure.
+
+\subsection{The agent's own running cost (RQ5)}
+
+Agent studies measure cost in tokens and derive money from a dated price list.
+\citet{kapoor2025} recommend reporting input and output token counts in addition to dollar
+costs; the Holistic Agent Leaderboard states the date of its prices and observes that frontiers
+drawn in tokens and in dollars differ \citep{kapoor2026hal}; SWE-agent caps each task at \$4 and
+notes that tokens are not comparable across tokenizers \citep{yang2024swe}. Network and
+operations benchmarks report time, steps, tool calls or tokens, but none prices them
+\citep{chen2025aiopslab,jha2025itbench,nika2025}. Where tools themselves are priced, a call costs
+the tool, the model and the time spent \citep{zheng2024btp}, or a token cost plus a price per
+call \citep{liu2025bats}.
+
+Cost is combined with quality in three ways. Evaluation papers draw a convex cost--accuracy
+frontier, because choosing between two agents at random reaches any point between them
+\citep{kapoor2025,kapoor2026hal}. Method papers optimise under a budget \citep{chen2023frugalgpt}
+or with a stated exchange rate that is swept, such as $\lambda\in\{0.05,0.12,0.20\}$ in a recent
+preprint \citep{feng2026camdf}. A third option prices the expected cost of one correct answer and bounds
+it by the cost of a human expert, valued as an hourly rate times time \citep{erol2026}; that is a
+direct model for my escalation cost. Uncertainty on cost is reported inconsistently: 95\%
+$t$-intervals over five runs \citep{kapoor2025}, a bootstrap with 10{,}000 resamples
+\citep{erol2026}, standard errors over ten runs \citep{jha2025itbench}, or averages of two runs
+\citep{nika2025}.
+
+\subsection{Combining unlike components (RQ5)}
+
+A weighted sum is valid only under conditions. The additive model requires the criteria to be
+mutually preference-independent \citep{dodgson2009}, and the weighted-sum model should be used
+only when the criteria are expressed in identical units \citep{triantaphyllou1997}; diagnosis
+work makes the same assumption when it states that all costs can be expressed on a single
+numerical scale \citep{bayerzubek2005}.
+
+How the components are put on that scale matters. Normalisations that depend on the set of
+alternatives are a main cause of rank reversal when an alternative is added or removed
+\citep{aires2018}, and sum normalisation is undefined when a cost value is zero, as one small case study shows
+\citep{vafaei2022}.
+Weights only have meaning relative to the range of each criterion: a swing weight reflects both
+the range of difference between the options and how much that difference matters
+\citep{dodgson2009,parnell2009}, and studies of weight elicitation report that people violate this
+range principle, often significantly \citep{riabacke2012}. When weights are uncertain, surrogate
+weights derived from a ranking are an option, but which surrogate performs best depends on the
+assumed model of the true weights \citep{danielson2017}; unit weights are robust for prediction,
+and regression weights need roughly 15 to 20 observations per predictor to beat them
+\citep{dawes1979}.
+
+For the trade-off between cost and safety, a weighted sum is the wrong tool: on a non-convex
+frontier some Pareto-optimal points cannot be reached by any weights, whereas an
+$\varepsilon$-constraint formulation (minimise one objective subject to bounds on the others)
+reaches them \citep{emmerich2018,kim2006}. A weight-sensitivity analysis can compute the smallest
+change in one weight that reverses the order of two alternatives \citep{triantaphyllou1997}.
+
+\subsection{Synthesis}
+
+The diagnosis, classification and aggregation strands agree that a cost is one additive number
+per action on one scale, minimised in expectation over the current belief; production network
+systems depart from this by capping disturbance instead of pricing it. Grounded values are rare,
+and two of the four grounding routes yield times (milliseconds in \citealp{littman2004}, standard
+times in \citealp{warnquist2015}), while fee schedules give money \citep{turney1995} and
+elicitation gives mixed scales \citep{skaanning2000}. The human-performance models are also
+expressed in seconds \citep{card1980,cockburn2007}. That is why I treat time as a candidate common
+unit (D1 in \cref{sec:decisions}); it is my inference, not a finding of the reviewed work. The strands disagree on whether a cost depends on
+the fault state and on earlier actions, on whether disturbance should be priced or capped, and on
+whether to report one scalar or a frontier. Reading effort is the sub-problem with the least
+support.
+
+% =====================================================================
+\section{The gap}
+\label{sec:gap}
+
+The problem-decomposition lens asks which sub-problem remains weakly supported. The answer has
+two parts, each with its own warrant.
+
+\begin{enumerate}[label=\textbf{G\arabic*},leftmargin=1cm]
+  \item \textbf{Not studied: reading effort for command-line and network-tool output.} The
+  reading-effort strand retrieved about 2,990 records (about 2,900 after deduplication),
+  including a dedicated query on log and command-output comprehension (266 records); it screened
+  about 320 titles and opened 22 full texts, and none gives a quantitative model for the output of
+  diagnostic commands. In the troubleshooting literature, \citet{turney2000} names the cost and
+  states that he knows of no attempt to measure it.
+  \item \textbf{Different assumptions: measured prices for diagnostic commands.} Diagnosis
+  studies use unit, random, elicited or administrative costs; the one network study that measured
+  its actions timed its own diagnosis and repair actions, such as pinging an address and fixing an
+  IP configuration, in 2004 \citep{littman2004}, and agent benchmarks
+  price tools synthetically or from cloud billing \citep{zheng2024btp,liu2025costbench,wu2025catp}.
+  \item \textbf{Different assumptions: the side-effect probability of a wrong repair.} No reviewed
+  source gives the probability that a wrong repair creates a new failure, so the 0.3 in my
+  prototype is unsupported. The closest figures measure other quantities: the share of incidents
+  caused by maintenance \citep{meza2018} and the failure rate of deployments \citep{dora2025}. I
+  ran no dedicated search for this probability, so this is a gap in my review rather than a
+  demonstrated gap in the field.
+  \item \textbf{Different assumptions: the price and uncertainty of network-agent runs.}
+  Operations and network benchmarks do not price agent runs in money
+  \citep{chen2025aiopslab,nika2025}, and the network benchmark NIKA reports averages of two runs
+  without intervals \citep{nika2025}, whereas general agent evaluations report intervals on cost
+  \citep{kapoor2025,erol2026}.
+\end{enumerate}
+
+These gaps matter because the cost changes which test the agent runs. If the costs are not
+measured, a comparison between agents depends on numbers nobody can defend.
+
+% =====================================================================
+\section{A candidate cost model}
+\label{sec:model}
+
+This section turns the review into a proposal. Apart from the repair rule (D8), every choice
+marked as a decision in \cref{sec:decisions} is still open, and no numerical value below has been
+measured.
+
+\paragraph{Notation.} For a test $t$, $x_{\mathrm{run}}(t)$ is its running time, $R(t)$ its reading
+effort, $O(t)$ its operating effort and $U(t)$ its impact on users; $h$ is the history of actions
+already taken; $b_i$ is the agent's probability that cause $i$ is the fault; $\EIG(t\mid b)$ is
+the expected information gain of $t$ under $b$; and $G$ is the network topology. For a repair $r$,
+$\bar c(r)$ is its expected cost and $\tau(r)$ the confidence it requires (\cref{sec:repair}).
+
+\begin{figure}[tb]
+\centering
+\begin{tikzpicture}[node distance=7mm and 2mm]
+  \node[comp] (run)  {Running time\\$x_{\mathrm{run}}(t)$};
+  \node[comp, right=of run]  (read) {Reading effort\\$R(t)$};
+  \node[comp, right=of read] (op)   {Operating effort\\$O(t)$};
+  \node[comp, right=of op]   (usr)  {User impact\\$U(t)$};
+  \node[wide, below=9mm of $(run.south)!0.5!(usr.south)$] (cost)
+       {\textbf{Test cost} $c(t\mid h)$: components on one scale, plus a shared access cost};
+  \node[box, text width=7.4cm, minimum height=1.1cm, below=7mm of cost.south west, anchor=north west] (pol)
+       {\textbf{Policy}: next test $=\arg\max_t \EIG(t)/c(t\mid h)$;\\ \mbox{repair $r$ when $b_r\ge\tau(r)$}};
+  \node[box, text width=3.2cm, minimum height=1.1cm, font=\footnotesize, right=6mm of pol] (rep)
+       {\textbf{Repair cost} $\bar c(r)$\\sets the threshold $\tau(r)$};
+  \node[wide, anchor=north] (inc) at ([yshift=-9mm] pol.south -| cost.south)
+       {\textbf{Incident cost} $C_{\inc}$: tests $+$ repairs $+$ side effects $+$ agent $+$ escalation};
+  \node[wide, below=of inc] (eval)
+       {\textbf{Evaluation}: $\mathbb{E}[C_{\inc}]$ against wrong repairs, shifting the schedule $\tau(\cdot)$};
+  \foreach \n in {run,read,op,usr} \draw[arrow] (\n.south) -- (\n.south |- cost.north);
+  \draw[arrow] (pol.north |- cost.south) -- (pol.north);
+  \draw[arrow] (rep.west) -- (pol.east);
+  \draw[arrow] (pol.south) -- (pol.south |- inc.north) node[midway, right, font=\footnotesize]{tests run, repairs made};
+  \draw[arrow] (rep.south) -- (rep.south |- inc.north);
+  \draw[arrow] (inc) -- (eval);
+\end{tikzpicture}
+\caption{Structure of the candidate cost model. The four test components change which test the agent
+runs, the expected repair cost changes when it repairs, and the terms added only in the incident cost
+change how a run is scored.}
+\label{fig:model}
+\end{figure}
+
+\Cref{fig:model} reads from top to bottom. Four components of a single test are combined into one
+price, which enters the choice of the next test; a repair is priced in the same way, and its
+expected cost sets the confidence $\tau(r)$ that the repair requires. The incident cost is then
+accumulated over the actions taken, and the evaluation compares agents on that cost against their
+rate of wrong repairs. Compared with the prototype, where one hand-picked number per tool did all of
+this and every repair needed the same confidence, the structure separates three kinds of term: test
+components change which test runs, the expected repair cost changes when the agent repairs, and the
+agent's running cost, the escalation cost and an optional outage term change only how a run is
+scored. A decision about a term that steers the agent therefore has to be justified twice, once as a
+measurement and once as a behavioural assumption.
+
+\subsection{Cost of an incident}
+
+For an incident in which the agent runs tests $t_1,\dots,t_K$ and repairs $r_1,\dots,r_J$,
+\begin{equation}
+\begin{split}
+  C_{\inc} ={}& \sum_{k=1}^{K} c(t_k\mid h_{k-1})
+  + \sum_{j=1}^{J}\Big[c_{\mathrm{rep}}(r_j) + \mathbf{1}[\text{$r_j$ causes a new failure}]\;c_{\mathrm{dmg}}(r_j)\Big]\\
+  &+ c_{\mathrm{agent}} + \mathbf{1}[\text{escalated}]\;c_{\mathrm{esc}}
+  \;\big(+\,c_{\mathrm{out}}\big),
+\end{split}
+  \label{eq:inc}
+\end{equation}
+where $h_{k-1}$ is the history of actions already taken; the repair cost $c_{\mathrm{rep}}$ is
+defined in \cref{sec:repair}. Following \citet{erol2026}, the escalation cost is a human
+rate times a handling time, $c_{\mathrm{esc}}=\rho_{\mathrm{h}}\,T_{\mathrm{h}}$. The agent's own
+cost follows the token accounting of \citet{chen2023frugalgpt} and \citet{kapoor2025},
+$c_{\mathrm{agent}}=n_{\mathrm{in}}\,p_{\mathrm{in}}+n_{\mathrm{out}}\,p_{\mathrm{out}}$, with the
+date of the prices stated and the raw token counts logged. The optional outage term follows the
+user-minute form of \citet{fcc47cfr}: $c_{\mathrm{out}}=\omega\,N_{\mathrm{users}}\,T_{\mathrm{restore}}$,
+where $N_{\mathrm{users}}$ is the number of users affected, $T_{\mathrm{restore}}$ the time from
+fault injection to verified service, and $\omega$ the cost of one user-second on the chosen
+scale.
+
+\subsection{Cost of a test}
+
+Two variants are compatible with the literature. In the \emph{time-equivalent} variant every
+time-like component is measured in seconds, and only the components that are not times need an
+exchange rate $\lambda$:
+\begin{equation}
+  c(t\mid h) = x_{\mathrm{run}}(t) + R_{\mathrm{s}}(t) + O_{\mathrm{s}}(t\mid h)
+  + \lambda_U\,U(t),
+  \label{eq:costtime}
+\end{equation}
+where $R_{\mathrm{s}}$ is a reading effort in seconds ($R_1$ or $R_2$ in
+\cref{tab:reading}; the token-based $R_3$ and $R_4$ are dimensionless and fit only the second
+variant), $O_{\mathrm{s}}$ is the operating effort converted to seconds with a time per command
+and device, and $\lambda_U$ converts user impact into seconds. In the \emph{dimensionless} variant each component is divided by a fixed, non-zero reference
+value $x_i^{\mathrm{ref}}$ and weighted:
+\begin{equation}
+  c(t\mid h) = \sum_{i\in\{\mathrm{run},R,O,U\}} w_i\,\frac{x_i(t\mid h)}{x_i^{\mathrm{ref}}},
+  \qquad \sum_i w_i = 1 .
+  \label{eq:costdim}
+\end{equation}
+The reference value is either the value of one reference tool, when that value is non-zero (for
+example the running time of \texttt{dig}), or the median over the 26 tools, frozen at measurement
+time; a reference tool cannot serve for a component on which it scores zero, such as the user
+impact of \texttt{dig}. Because \citet{aires2018} identify normalisations that depend on the set of
+alternatives as a main cause of rank reversal, I expect a frozen reference to avoid that problem;
+this is my inference, not their result. The weights $w_i$ must then be read as exchange rates
+over the observed ranges \citep{parnell2009}. In both variants the operating effort is the number of commands $m(t)$ times the number of
+devices $d(t;G)$ that the test touches in topology $G$, plus an access cost $c_{\mathrm{acc}}$
+charged once per device, after \citet{turney2000} and \citet{ottosen2010}:
+\begin{equation}
+  O(t\mid h) = m(t)\,d(t;G) + \mathbf{1}[\mathrm{dev}(t)\notin h]\;c_{\mathrm{acc}} .
+  \label{eq:op}
+\end{equation}
+The user impact $U(t)$ is either a price, such as bytes injected times hops traversed
+\citep{bejerano2003}, or a constraint that removes a tool when its traffic would exceed a share
+of link capacity \citep{zhao2009}.
+
+\subsection{Cost of a repair and when to repair}
+\label{sec:repair}
+
+A repair is priced with the same components as a test, plus two that only repairs have: the time
+the network needs to settle, and the test that verifies the result. In the time-equivalent form,
+\begin{equation}
+  c_{\mathrm{rep}}(r\mid h) = x_{\mathrm{run}}(r) + O_{\mathrm{s}}(r\mid h) + T_{\mathrm{settle}}(r)
+  + c(v_r\mid h) + \lambda_U\,U(r),
+  \label{eq:rep}
+\end{equation}
+where $T_{\mathrm{settle}}(r)$ is the waiting time before the service is checked (for example OSPF
+reconvergence or a cold DNS cache), $v_r$ is the verification test, whose own cost carries the
+reading effort of checking the result, and $U(r)$ is the disruption that the repair itself causes
+users. Folding preparation and verification into the repair follows the repair overhead of
+\citet{stern2016} and the assembly steps of \citet{warnquist2015}, and repair times are known to
+differ by component \citep{gill2011}. Because the access cost in \eqref{eq:op} depends on the
+history, a repair on a device already examined during diagnosis does not pay it again. The
+expected cost of a repair adds the risk of making things worse,
+\begin{equation}
+  \bar c(r) = c_{\mathrm{rep}}(r\mid h) + p_{\mathrm{side}}(r)\,c_{\mathrm{dmg}}(r),
+  \label{eq:repexp}
+\end{equation}
+where $p_{\mathrm{side}}(r)$ is the probability that a wrong repair creates a new failure, for which
+no source gives a value (\cref{sec:gap}), and $c_{\mathrm{dmg}}(r)$ is the cost of cleaning it up.
+
+The repair rule is the one decision already taken (D8): a repair is made once the belief in its
+cause reaches a threshold that rises with the repair's expected cost,
+\begin{equation}
+  \text{repair } r=\arg\max_i b_i \quad\text{when}\quad b_r \ge \tau(r) = g\big(\bar c(r)\big),
+  \qquad \tau_{\min}\le g \le \tau_{\max}<1,
+  \label{eq:tau}
+\end{equation}
+with $g$ non-decreasing. A cheap and safe repair, such as restarting a DNS service, can then be made
+with less confidence than a change to a core router. The literature supports a threshold of this
+kind: Heckerman's service-call rule is a probability bar that depends on costs
+\citep{heckerman1994}, and a recent preprint argues that stopping on a score alone is suboptimal
+when actions differ in cost \citep{feng2026camdf}. The form of $g$ and the bounds $\tau_{\min}$ and
+$\tau_{\max}$ remain open.
+
+\subsection{Reading effort: four candidates}
+
+\Cref{tab:reading} lists four candidate definitions of $R(t)$. Each is a fixed attribute of a
+tool, computed from its output on the testbed, so it is the same for every agent being compared.
+In the table, $n$ is the number of output lines, $f$ the number of fields that must be compared
+with a baseline to call the result normal or abnormal, $C$ the number of distinct verdicts the
+tool can return over the 25 causes, and $L_{\mathrm{tok}}$ the number of output tokens under one
+fixed tokenizer. The constants $t_s$ (scanning time per line), $t_M$ (mental operator), $a$,
+$b_{vs}$ and $b_{hh}$ (intercept and slopes of search and decision time), $L_0$ (a reference
+length) and $\alpha$, $\beta$ (weights) are taken from the cited models or fitted on a small
+pilot.
+
+\begin{table}[tb]
+\centering
+\small
+\caption{Candidate definitions of reading effort $R(t)$.}
+\label{tab:reading}
+\begin{tabularx}{\textwidth}{@{}l P{3.6cm} l L L@{}}
+\toprule
+ & Definition & Unit & Basis & Main weakness \\
+\midrule
+$R_1$ & $n(t)\,t_s + f(t)\,t_M$ & s & foraging \citep{pirolli1995} with the mental operator \citep{card1980} & constants fitted on documents and keyboards, for a human reader \\
+$R_2$ & $a + b_{vs}\,n(t) + b_{hh}\log_2 C(t)$ & s & search and decision time \citep{cockburn2007} & intercepts and the expertise weighting must be fitted \\
+$R_3$ & $L_{\mathrm{tok}}(t)/L_{\mathrm{tok}}^{\mathrm{ref}}$ & --- & token cost \citep{chen2023frugalgpt,chen2025aiopslab} & describes an LLM reader only; agents reading parsed fields never read these tokens \\
+$R_4$ & $\alpha\log_2(1+L_{\mathrm{tok}}/L_0) + \beta\,f(t)$ & --- & linear plus logarithmic terms \citep{cockburn2007}; windowing \citep{yang2024swe} & a logarithm of length contradicts the linear reading-rate evidence for people \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Selection policy, objective and a scale property}
+
+The agent keeps a belief $b$ over the root causes and, with history $h$, runs
+\begin{equation}
+  t^* = \arg\max_{t\notin h}\; \frac{\EIG(t\mid b)}{c(t\mid h)},
+  \label{eq:policy}
+\end{equation}
+repairing the most probable cause $r$ once $b_r\ge\tau(r)$, as in \eqref{eq:tau}. The evaluation objective is the
+$\varepsilon$-constraint problem
+\begin{equation}
+  \min_{\pi}\ \mathbb{E}_{\pi}[C_{\inc}]
+  \quad\text{subject to}\quad
+  P_{\pi}(\text{wrong repair}\mid\text{repair } r) \le 1-\tau(r)\ \ \text{for every repair } r,
+  \label{eq:objective}
+\end{equation}
+solved approximately by each policy $\pi$ and reported as a frontier obtained by shifting the
+whole threshold schedule $\tau(\cdot)$ up and down \citep{emmerich2018}.
+
+\begin{proposition}
+\label{prop:scale}
+The choice in \eqref{eq:policy} is unchanged when every cost is multiplied by the same $\kappa>0$, but
+it can change when the same constant is added to every cost, or when the reference values in
+\eqref{eq:costdim} change.
+\end{proposition}
+\begin{proof}
+Multiplying every denominator by $\kappa>0$ divides every ratio by $\kappa$ and keeps their order. For the
+second claim, take two tests with $\EIG=1$ bit, $c=1$ and $\EIG=3$ bits, $c=4$: the ratios are
+$1$ and $0.75$, so the first test is chosen. Adding $4$ to both costs gives $1/5=0.2$ and
+$3/8=0.375$, so the second test is chosen. Changing the reference values from $x_i^{\mathrm{ref}}$ to
+$\tilde x_i^{\mathrm{ref}}$ multiplies component $i$ by $a_i=x_i^{\mathrm{ref}}/\tilde x_i^{\mathrm{ref}}$; unless all $a_i$ are equal, this is a change of
+relative weights, which can reorder the ratios in the same way.
+\end{proof}
+
+The property is standard; I state it because it decides what must be defended. Rescaling the
+whole cost is harmless, but the reference values, any fixed overhead and the weights are behavioural
+choices. Absolute scale matters again in \eqref{eq:inc}, where test costs are added to repair
+costs.
+
+\subsection{What must be measured}
+
+\Cref{tab:measure} lists the quantities to measure on the NIKA testbed. Because
+\citet{littman2004} found action costs that depend on the fault (a ping took 50 or 250\,ms), running
+time is measured per fault state and its expectation is taken under the agent's belief.
+
+\begin{table}[tb]
+\centering
+\small
+\caption{Quantities to measure on the testbed for each tool and each repair.}
+\label{tab:measure}
+\begin{tabularx}{\textwidth}{@{}l l L l@{}}
+\toprule
+Quantity & Symbol & How it is measured & Enters \\
+\midrule
+Running time & $x_{\mathrm{run}}$ & median wall-clock time over $N$ runs per tool and fault state & $c(t)$ \\
+Output lines & $n$ & lines of raw output & $R_1$, $R_2$ \\
+Output tokens & $L_{\mathrm{tok}}$ & raw output under one fixed tokenizer & $R_3$, $R_4$ \\
+Decision fields & $f$ & per-tool rubric: fields compared with a baseline & $R_1$, $R_4$ \\
+Possible verdicts & $C$ & distinct outcomes over the 25 causes & $R_2$ \\
+Commands, devices & $m$, $d$ & commands issued times devices touched in the topology & $O(t)$ \\
+Injected traffic & $B$ & bytes sent times hops traversed & $U(t)$ \\
+Agent tokens & $n_{\mathrm{in}}$, $n_{\mathrm{out}}$ & logged per incident, with the price date & $c_{\mathrm{agent}}$ \\
+Time to restore & $T_{\mathrm{restore}}$ & from fault injection to verified service & $c_{\mathrm{out}}$ \\
+Repair time & $x_{\mathrm{run}}(r)$ & median wall-clock time to apply each repair & $c_{\mathrm{rep}}$ \\
+Settling time & $T_{\mathrm{settle}}$ & from repair to stable service (routes converged, cache warm) & $c_{\mathrm{rep}}$ \\
+Repair disruption & $U(r)$ & user traffic lost while the repair runs & $c_{\mathrm{rep}}$ \\
+Side-effect probability & $p_{\mathrm{side}}$ & assumed; swept in the sensitivity analysis & $\bar c(r)$, $\tau(r)$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =====================================================================
+\section{Evaluation plan}
+\label{sec:plan}
+
+To avoid choosing metrics after seeing the results, the primary measure is fixed now: the
+expected cost to restoration, $\mathbb{E}[C_{\inc}]$, compared between agents at a matched rate of
+wrong repairs, read from the frontier of \eqref{eq:objective}. Secondary
+measures are the number of tests, wrong first repairs, new failures, escalations, time to restore,
+and the agent's tokens and money.
+
+The agents compared are the five of the work plan: a fixed test sequence and an offline decision
+tree as baselines, a language-model agent with information gain as the control, an agent that
+receives a typed probability per class (Jev) as the contribution, and exact Bayesian inference on
+measured likelihoods as a reference ceiling. Every agent faces the same set of at least 500
+incidents, 20 per root cause, with the same seeds and the same threshold schedule. The prototype's
+hand-picked effort units serve as the baseline cost model, so that the effect of measuring costs
+can be reported on its own. The number of measurement runs per tool and fault state, $N$, is fixed
+before measuring.
+
+The trade-off analysis asks whether the ranking of agents survives changes to the cost model:
+\begin{enumerate}
+  \item a one-at-a-time sweep of each weight from 0 to 1, renormalising the others, and of each
+        exchange rate across the range of values observed over the 26 tools;
+  \item for each decision step, the smallest weight change that reverses the choice between the
+        two best tests \citep{triantaphyllou1997};
+  \item a Monte Carlo analysis with weights drawn from a Dirichlet distribution, reporting how
+        often the test sequence and the final diagnosis stay the same, and the distribution of
+        $\mathbb{E}[C_{\inc}]$;
+  \item random perturbation of the cost vector, after the random costs of \citet{esmeir2008}, to
+        check whether conclusions depend on particular values;
+  \item a sweep of the assumed side-effect probability (0.3 in the prototype), since no source
+        supports it (\cref{sec:gap});
+  \item a comparison of the cost-dependent threshold $\tau(r)$ with a single fixed threshold, using
+        the same schedule for every agent, so that differences between agents can still be
+        attributed to their beliefs; and a sweep of the shape of $g$ in \eqref{eq:tau}.
+\end{enumerate}
+
+Uncertainty is reported as 95\% bootstrap confidence intervals obtained by resampling incidents,
+with incidents paired across agents (every agent faces the same faults and seeds), and with at
+least five seeds per agent, as in \citet{kapoor2025}.
+Every result states $n$, units and the interval.
+
+% =====================================================================
+\section{Decisions to validate}
+\label{sec:decisions}
+
+\Cref{tab:decisions} lists the eight decisions that the model depends on. D8 was settled while
+this report was being written; the other seven are open.
+
+\begin{table}[tb]
+\centering
+\small
+\caption{Open design decisions, with the evidence that bears on each.}
+\label{tab:decisions}
+\begin{tabularx}{\textwidth}{@{}P{2.4cm} L L@{}}
+\toprule
+Decision & Options & Evidence and consequence \\
+\midrule
+D1 Common unit & time-equivalent \eqref{eq:costtime}; dimensionless \eqref{eq:costdim} & two of the four grounding routes yield times \citep{littman2004,warnquist2015}; a weighted sum needs identical units \citep{triantaphyllou1997} \\
+D2 Reading effort & $R_1$, $R_2$, $R_3$, $R_4$ (\cref{tab:reading}) & decides which outputs count as expensive; no precedent for network tools (G1) \\
+D3 User impact & price (bytes $\times$ hops, user-minutes) or cap & production systems cap \citep{zhao2009,arzani2018}; theory prices \citep{bejerano2003} \\
+D4 Network design & devices touched, hops, or per-component cost; shared access cost & \citet{lee2007,bejerano2003}; shared costs remove the optimality of the ratio ordering \citep{ottosen2010} \\
+D5 Weights & equal, rank-based, swing-elicited, or fitted to measured operator time & \citet{dawes1979,danielson2017,parnell2009}; fitting needs about 15--20 observations per component \\
+D6 Outage term & include impact $\times$ duration, or not & \citet{patterson2002,fcc47cfr}; rewards fast restoration, not only cheap tests \\
+D7 Agent cost & frontier, swept exchange rate, or both; escalation as rate $\times$ time & \citet{kapoor2025,feng2026camdf,erol2026} \\
+D8 Repair rule (settled) & repair when $b_r\ge\tau(r)$, with $\tau(r)$ rising with the expected repair cost \eqref{eq:tau}; repair cost from \eqref{eq:rep}. Open: the form of $g$ and its bounds & \citet{heckerman1994,stern2016}; \citet{feng2026camdf} (preprint); cheap, safe repairs need less confidence than costly, risky ones \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% SUPERSEDED 2026-10-14: D1 was settled by Dr. Dutta on 2026-10-06 (seconds, form A); see docs/DESIGN.md §2.
+% Former prompt: My position on D1 (common unit), in my own words, 3-6 sentences.
+% Say which variant you propose to Dr. Dutta (time-equivalent, eq:costtime, or
+% dimensionless, eq:costdim), the main reason from Section 3, and what you would
+% accept losing with that choice. Uncomment the paragraph heading below and write it.
+% \paragraph{My position on D1.}
+
+% =====================================================================
+\section{Limitations}
+\label{sec:limits}
+
+The counts in \cref{tab:flow} describe the search process; they do not show that the included
+sources represent the whole field. The search boundary has known holes: Semantic Scholar was
+rate-limited, Google Scholar was not queried directly, and several publisher sites were paywalled,
+so some primary sources could not be opened and were left out of the synthesis (among them the
+original Hick and Hyman papers, the NASA-TLX development chapter and several multi-criteria
+textbooks). Screening was done by one person, so no agreement between screeners can be reported.
+Journal quartiles were not checked, and the 2025--2026 preprints are not peer-reviewed. The
+human-performance constants of \cref{tab:reading} were fitted on menus, documents and keyboards;
+whether they transfer to command-line output is an assumption that the measurements of
+\cref{tab:measure} will have to test. Finally, no dedicated search was run for repair side-effect
+probabilities or for cost-dependent repair thresholds; both entered the model after the search.
+
+% =====================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+The question was how the cost of a diagnostic action is defined and grounded. The diagnosis
+literature treats it as one additive number per action, minimised in expectation, but rarely
+grounds the number; for reading effort, I found no model that applies to the output of network
+tools. The candidate model in \cref{sec:model} keeps the established structure, defines each
+component through quantities listed for measurement in \cref{tab:measure}, and separates the terms
+that steer the agent from those that only score it. The next step is to settle the seven open
+decisions of \cref{tab:decisions} and to measure those quantities.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+% =====================================================================
+\appendix
+\section{Search log}
+\label{app:log}
+
+All searches were run on 2 October 2026. \Cref{tab:log} lists representative queries; each strand also used targeted title searches to
+confirm leads.
+
+\begin{table}[h]
+\centering
+\small
+\caption{Representative queries per strand. Strings in typewriter type are exactly as run; plain-text rows summarise a family of queries.}
+\label{tab:log}
+\begin{tabularx}{\textwidth}{@{}l l L r@{}}
+\toprule
+Strand & Route & Query (version) & Hits \\
+\midrule
+1 & OpenAlex & \texttt{troubleshooting "expected cost of repair"} & 25 \\
+1 & OpenAlex & \texttt{"sequential fault diagnosis" "test cost"} & 34 \\
+1 & OpenAlex & \texttt{"test costs" "misclassification costs"} & 84 \\
+1 & OpenAlex, forward & works citing Turney (2000), filtered by ``test cost'' & 154 \\
+2 & OpenAlex (v1) & \texttt{probing cost fault localization network} (full text) & 13{,}863 \\
+2 & OpenAlex (v2) & title/abstract: \texttt{(probe OR probing) AND (cost OR overhead) AND (fault OR failure) AND (localization OR diagnosis) AND network} & 134 \\
+2 & OpenAlex (v3b) & surveys, quoted probing phrases & 25 \\
+3 & OpenAlex (v2) & title/abstract: keystroke-level model / GOMS & 326 \\
+3 & OpenAlex (v2) & title/abstract: log or command-output comprehension & 266 \\
+3 & arXiv API & agent observation compression & 247 \\
+4 & arXiv API & \texttt{abs:agent AND abs:LLM AND abs:cost AND abs:Pareto} & 64 \\
+4 & arXiv API & \texttt{abs:"cost-aware" AND abs:tool AND abs:LLM} & 31 \\
+4 & arXiv API & \texttt{abs:budget AND abs:"tool calls" AND abs:agent AND abs:cost} & 25 \\
+5 & OpenAlex, forward & works citing Dawes (1979), filtered by ``equal weights'' & 256 \\
+5 & web search & \texttt{normalization techniques multi-criteria decision making survey rank reversal weighted sum} & --- \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}
