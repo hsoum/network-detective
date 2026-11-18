@@ -1,0 +1,1 @@
+{"tests_collected": 1194, "tests_passed": 1173, "date": "2026-12-06", "command": "uv run pytest tests -q", "note": "3 skipped, 1 expected failure, 17 tests that need the live lab are deselected"}

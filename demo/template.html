@@ -1,0 +1,1121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Detective: demo</title>
+<style>
+/* One theme: the dark operations palette of the network view, by role. Amber = suspected or leading, red = fault and repair threshold, green = repaired or restored. */
+:root {
+  --c: #7fe3ff; --c2: #39c6ee; --dimc: #5d9db4; --amber: #ffb03a; --red: #ff5a6b; --green: #3dffa0; --glass: rgba(4, 22, 34, 0.74);
+  --line: rgba(127, 227, 255, 0.32); --line-strong: rgba(127, 227, 255, 0.55);
+  --page: #01080e; --surface: #061c2a; --sunk: #03121c; --ink: #e6f8ff; --ink-2: #9ccbdb; --rule: #1d4d62; --rule-soft: #123546;
+  --accent: #7fe3ff; --bar: #39c6ee; --bar-lead: #ffb03a; --seq: #2a8fb5;
+  --good: #3dffa0; --good-ink: #3dffa0; --bad: #ff5a6b; --bad-ink: #ff8a96; --warn-bg: rgba(255, 176, 58, 0.12); --warn-ink: #ffcf7a;
+  --s1: #39c6ee; --s2: #ffb03a; --s3: #3dffa0; --s4: #ff7fc8; --s5: #b49bff; --s6: #eafaff;
+  --mono: ui-monospace, "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+  --sans: "Segoe UI", "Helvetica Neue", "Noto Sans", "DejaVu Sans", Arial, sans-serif;
+  --cut: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+  --cut-lines: linear-gradient(to bottom left, transparent calc(50% - 1.5px), var(--line-strong) calc(50% - 1.5px), var(--line-strong) 50%, transparent 50%) top right / 16px 16px no-repeat,
+    linear-gradient(to top right, transparent calc(50% - 1.5px), var(--line-strong) calc(50% - 1.5px), var(--line-strong) 50%, transparent 50%) bottom left / 16px 16px no-repeat;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { font-size: 18px; background: var(--page); }
+body { margin: 0; min-height: 100vh; color: var(--ink); font-family: var(--sans); line-height: 1.4; font-variant-numeric: tabular-nums;
+  background: repeating-linear-gradient(to bottom, rgba(127, 227, 255, 0.022) 0 1px, transparent 1px 4px), radial-gradient(ellipse at 50% 0%, #0a2a3d 0%, #041521 55%, #01080e 100%) fixed; }
+button, select, input { font: inherit; color: inherit; }
+h1, h2, h3, p { margin: 0; }
+code, pre, .mono { font-family: var(--mono); font-size: 0.86em; }
+pre { margin: 0.4rem 0 0; padding: 0.5rem 0.7rem; background: var(--sunk); border-left: 3px solid var(--line-strong); color: var(--ink); white-space: pre-wrap; word-break: break-word; max-height: 9.5rem; overflow: auto; }
+:focus-visible { outline: 3px solid var(--c); outline-offset: 2px; }
+* { scrollbar-color: var(--rule) transparent; }
+
+/* Top bar: title, the four views, the status chip. */
+.top { display: flex; align-items: center; gap: 1.4rem; height: 3.3rem; padding: 0 1.4rem; background: #020c13; border-bottom: 1px solid #12384a; position: sticky; top: 0; z-index: 5; }
+.top h1 { font-family: var(--mono); font-size: 0.95rem; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: var(--c); white-space: nowrap; }
+.tabs { display: flex; gap: 0.2rem; align-self: stretch; }
+.tabs button { border: 0; background: none; padding: 0 0.9rem; font-family: var(--mono); font-size: 0.84rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); border-top: 3px solid transparent; border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; }
+.tabs button:hover { color: var(--ink); background: rgba(127, 227, 255, 0.07); }
+.tabs button[aria-selected="true"] { color: var(--c); border-bottom-color: var(--c); background: linear-gradient(to top, rgba(127, 227, 255, 0.16), rgba(127, 227, 255, 0)); }
+.top .space { flex: 1; }
+.badge { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.7rem; border-left: 3px solid currentColor; background: var(--glass); font-family: var(--mono); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--c); white-space: nowrap; }
+.badge .dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+.badge.live { color: var(--green); }
+.plain { font-family: var(--mono); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--c); background: var(--glass); border: 1px solid var(--line-strong); border-radius: 0; padding: 0.45rem 0.9rem; cursor: pointer; }
+.plain:hover:not([disabled]) { background: rgba(127, 227, 255, 0.18); }
+.plain[disabled] { opacity: 0.4; cursor: default; }
+main { padding: 1rem 1.4rem 2.5rem; max-width: 1900px; margin: 0 auto; }
+.view { display: none; }
+.view.on { display: block; }
+
+/* Incident player: the choices, the transport, then one panel per arm. */
+.intro { color: var(--ink-2); max-width: 75ch; margin-bottom: 0.7rem; }
+.choices { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: end; background: var(--cut-lines), var(--glass); border: 1px solid var(--line); clip-path: var(--cut); padding: 0.7rem 1.1rem; }
+.choices label { display: flex; flex-direction: column; gap: 0.2rem; font-family: var(--mono); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); }
+.choices select, .choices input { font-family: var(--sans); font-size: 0.95rem; font-weight: 500; letter-spacing: 0; text-transform: none; height: 2.1rem; padding: 0.3rem 0.45rem; border: 1px solid var(--line-strong); border-radius: 0; background: #06202f; color: var(--ink); max-width: 23rem; }
+.choices select:hover, .choices input:hover:not([disabled]) { border-color: var(--c); }
+.choices input { width: 8.5rem; }
+.choices input[disabled] { background: var(--sunk); color: var(--ink-2); border-color: var(--line); }
+.transport { display: flex; align-items: center; gap: 0.6rem; margin: 0.8rem 0; flex-wrap: wrap; }
+.transport .play { background: var(--c); color: #021019; border-color: var(--c); min-width: 6.4rem; }
+.transport .play:hover:not([disabled]) { background: #b4efff; }
+.transport .where { font-family: var(--mono); font-weight: 700; font-size: 0.9rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--c); min-width: 10.5rem; }
+.transport .keys { color: var(--ink-2); font-size: 0.85rem; }
+.track { flex: 1; min-width: 12rem; display: flex; gap: 4px; align-items: center; }
+.track button { flex: 1; height: 0.6rem; border: 0; border-radius: 0; background: rgba(127, 227, 255, 0.16); cursor: pointer; padding: 0; }
+.track button:hover { background: rgba(127, 227, 255, 0.4); }
+.track button.done { background: var(--c2); }
+.track button.now { height: 1.15rem; background: var(--c); box-shadow: 0 0 10px rgba(127, 227, 255, 0.7); }
+.note { background: var(--warn-bg); color: var(--warn-ink); border-left: 3px solid var(--amber); padding: 0.4rem 0.8rem; font-size: 0.9rem; margin-bottom: 0.6rem; }
+.panels { display: grid; gap: 1rem; grid-template-columns: 1fr; }
+.panels.two { grid-template-columns: 1fr 1fr; }
+.panel { background: var(--cut-lines), var(--glass); border: 1px solid var(--line); clip-path: var(--cut); padding: 0.8rem 1.1rem 1.1rem; min-width: 0; }
+.panel > header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding-bottom: 0.55rem; border-bottom: 1px solid var(--line); margin-bottom: 0.7rem; }
+.panel h2 { font-family: var(--mono); font-size: 1.05rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--c); }
+.panel header p { color: var(--ink-2); font-size: 0.92rem; flex: 1 1 22rem; }
+.chip { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.6rem; font-family: var(--mono); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); background: rgba(127, 227, 255, 0.07); border-left: 3px solid currentColor; white-space: nowrap; }
+.chip.explore { background: var(--warn-bg); color: var(--warn-ink); }
+.chip.ok { background: rgba(61, 255, 160, 0.1); color: var(--green); }
+.chip.no { background: rgba(255, 90, 107, 0.12); color: var(--bad-ink); }
+.body { display: grid; gap: 1.2rem; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.2fr) minmax(0, 1.1fr); align-items: start; }
+@media (min-width: 1500px) { .body { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.2fr) minmax(0, 0.95fr); } }
+.two .body { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
+.two .body .log { order: 3; }
+@media (min-width: 1700px) { .two .body { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } .two .body .log { grid-column: 1 / -1; } }
+.body h3 { font-family: var(--mono); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--c); margin-bottom: 0.5rem; padding-bottom: 0.25rem; border-bottom: 1px solid var(--line); }
+.body h3 small { font-weight: 500; letter-spacing: 0.06em; color: var(--ink-2); font-size: 0.78rem; }
+
+/* What happens: one line per step so far, the current one opened. The left rule takes the colour of the step, as in the network view. */
+.log ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; max-height: 31rem; overflow: auto; }
+.two .log ol { max-height: 17rem; }
+.log li { border-left: 3px solid var(--line); padding: 0.25rem 0.6rem; cursor: pointer; color: #c3e3ee; }
+.log li:hover:not(.now) { background: rgba(127, 227, 255, 0.07); }
+.log li.red { border-left-color: var(--red); } .log li.amber { border-left-color: var(--amber); } .log li.green { border-left-color: var(--green); }
+.log li.now { background: rgba(127, 227, 255, 0.13); color: var(--ink); cursor: default; box-shadow: inset 0 0 0 1px var(--line); }
+.log li:not(.red):not(.amber):not(.green).now { border-left-color: var(--c); }
+.log li .line { display: flex; gap: 0.6rem; justify-content: space-between; align-items: baseline; }
+.log li .what { font-weight: 600; }
+.log li .cost { font-family: var(--mono); color: var(--ink-2); white-space: nowrap; font-size: 0.82rem; }
+.log li .more { font-size: 0.92rem; color: var(--ink-2); margin-top: 0.2rem; }
+.log li .more b { color: var(--ink); }
+.outcome { margin-top: 0.6rem; padding: 0.6rem 0.8rem; border: 1px solid var(--line-strong); border-left: 4px solid var(--c); background: rgba(127, 227, 255, 0.07); }
+.outcome.ok { border-color: rgba(61, 255, 160, 0.55); border-left-color: var(--green); background: rgba(61, 255, 160, 0.08); }
+.outcome.no { border-color: rgba(255, 176, 58, 0.55); border-left-color: var(--amber); background: var(--warn-bg); }
+.outcome p + p { margin-top: 0.25rem; }
+.outcome .big { font-size: 1.1rem; font-weight: 700; }
+.outcome.ok .big { color: var(--green); } .outcome.no .big { color: var(--warn-ink); }
+
+/* What the agent believes: nine bars and the repair threshold. Amber is the leading cause, the red line is the threshold. */
+.belief { position: relative; }
+.brow { display: grid; grid-template-columns: 12.6rem 1fr 3.6rem; align-items: center; gap: 0.5rem; height: 2.05rem; color: #c3e3ee; }
+.two .brow { grid-template-columns: 12.6rem 1fr 3.4rem; height: 1.9rem; }
+@media (min-width: 1500px) { .panels:not(.two) .brow { grid-template-columns: 15.4rem 1fr 3.6rem; } }
+.brow .name { font-size: 0.9rem; line-height: 1.05; overflow: hidden; }
+.brow.truth .name { white-space: nowrap; text-overflow: ellipsis; }
+.brow.lead { color: var(--amber); }
+.brow.lead .name, .brow.lead .pct { font-weight: 700; }
+.brow .pct { text-align: right; font-family: var(--mono); font-size: 0.86rem; }
+.brow .bar { position: relative; height: 1.05rem; background: rgba(127, 227, 255, 0.12); }
+.brow .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--bar); transition: width 0.35s ease; }
+.brow.lead .fill { background: var(--bar-lead); box-shadow: 0 0 10px rgba(255, 176, 58, 0.45); }
+.brow .was { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink-2); box-shadow: 0 0 0 1px #01080e; }
+.brow .tau { position: absolute; top: -0.5rem; bottom: -0.5rem; width: 3px; background: var(--red); box-shadow: 0 0 0 1px #01080e, 0 0 8px var(--red); z-index: 1; }
+.brow.truth .name::after { content: "\2713  the real cause"; display: block; font-size: 0.78rem; color: var(--bad-ink); font-weight: 700; }
+.bkey { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-size: 0.82rem; color: var(--ink-2); margin-top: 0.5rem; }
+.bkey i { display: inline-block; width: 3px; height: 0.9rem; vertical-align: -2px; margin-right: 0.4rem; }
+.leadtext { font-size: 0.9rem; color: var(--ink-2); margin-top: 0.45rem; min-height: 2.6rem; }
+.leadtext b { color: var(--amber); }
+
+/* What it costs so far: six vertical columns on one scale. */
+.total { font-family: var(--mono); font-size: 1.7rem; font-weight: 700; line-height: 1.1; color: var(--c); letter-spacing: 0.02em; }
+.total small { font-family: var(--sans); font-size: 0.9rem; font-weight: 500; letter-spacing: 0; color: var(--ink-2); }
+.cols { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 0.5rem; }
+.col { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.col .v { font-family: var(--mono); font-size: 0.8rem; font-weight: 700; height: 1.3rem; white-space: nowrap; }
+.col .stem { height: 9rem; width: 100%; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1.5px solid var(--line-strong); background: linear-gradient(to top, rgba(127, 227, 255, 0.07), rgba(127, 227, 255, 0)); }
+.two .col .stem { height: 6rem; }
+.col .stem div { width: 62%; max-width: 3rem; background: var(--bar); transition: height 0.35s ease; }
+.col .k { font-size: 0.8rem; color: var(--ink-2); margin-top: 0.25rem; text-align: center; line-height: 1.15; }
+.two .col .k { font-size: 0.78rem; }
+@media (max-width: 1499px) { .col .k { font-size: 0.78rem; letter-spacing: -0.02em; } }
+.costnote { font-size: 0.82rem; color: var(--ink-2); margin-top: 0.5rem; }
+
+/* Results and Evidence: long scrolling documents made of glass panels, each with a chart, a table or read-outs. */
+section.block { background: var(--cut-lines), var(--glass); border: 1px solid var(--line); clip-path: var(--cut); padding: 0.85rem 1.3rem 1.3rem; margin-bottom: 1.1rem; }
+section.block > h2 { font-family: var(--mono); font-size: 1.05rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--c); padding-bottom: 0.5rem; border-bottom: 1px solid var(--line); }
+section.block p.sub { color: var(--ink-2); max-width: 95ch; margin: 0.55rem 0 0.8rem; font-size: 0.92rem; }
+.duo { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.4rem; align-items: start; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: left; padding: 0.38rem 0.65rem; border-bottom: 1px solid var(--rule-soft); vertical-align: top; color: #d3edf6; }
+th { font-family: var(--mono); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; color: var(--c); vertical-align: bottom; background: rgba(127, 227, 255, 0.08); border-bottom: 1px solid var(--line-strong); }
+tbody tr:hover td { background-color: rgba(127, 227, 255, 0.06); }
+td.num, th.num { text-align: right; }
+td.num { font-family: var(--mono); font-size: 0.86rem; white-space: nowrap; }
+td.best { font-weight: 700; color: #fff; }
+td.yes { color: var(--green); font-weight: 700; } td.no { color: var(--warn-ink); font-weight: 700; }
+td > b { font-family: var(--mono); color: var(--c); letter-spacing: 0.08em; }
+.tablewrap { overflow-x: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.3rem; font-size: 0.88rem; margin: 0.2rem 0 0.5rem; color: #d3edf6; }
+.legend span { display: inline-flex; align-items: center; gap: 0.45rem; }
+.legend i { display: inline-block; width: 1rem; height: 0.85rem; border: 2px solid currentColor; background: color-mix(in srgb, currentColor 30%, transparent); }
+.legend i.solid { background: currentColor; }
+.legend i.whisk { width: 0.9rem; height: 1.15rem; border-width: 3px 0; background: linear-gradient(currentColor, currentColor) center / 3px 100% no-repeat; }
+.legend i.whisk.round { border: 0; background: linear-gradient(currentColor, currentColor) center / 3px 100% no-repeat, radial-gradient(circle, currentColor 62%, transparent 66%) top center / 0.55rem 0.55rem no-repeat, radial-gradient(circle, currentColor 62%, transparent 66%) bottom center / 0.55rem 0.55rem no-repeat; }
+.legend svg { width: 1.15rem; height: 1.15rem; flex: none; }
+svg { display: block; width: 100%; height: auto; }
+svg text { fill: var(--ink); font-family: var(--mono); }
+svg .muted { fill: var(--ink-2); }
+svg .cap { fill: var(--c); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+svg .unit { text-transform: none; }
+svg .grid { stroke: rgba(127, 227, 255, 0.16); stroke-width: 1; }
+svg .axis { stroke: var(--c); stroke-width: 1.5; }
+.verdict { display: inline-flex; gap: 0.45rem; align-items: baseline; padding: 0.2rem 0.6rem; font-family: var(--mono); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; border-left: 3px solid currentColor; }
+.verdict.yes { color: var(--green); background: rgba(61, 255, 160, 0.1); }
+.verdict.no { color: var(--bad-ink); background: rgba(255, 90, 107, 0.12); }
+.verdict.none { color: var(--ink-2); background: rgba(127, 227, 255, 0.07); }
+.pick { display: inline-flex; gap: 0.3rem; margin-bottom: 0.5rem; }
+.pick button[aria-pressed="true"] { background: var(--c); color: #021019; border-color: var(--c); }
+/* Evidence: counts as read-outs, limits, commands as terminal lines, the deviation log with a header that stays under the top bar. */
+.readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 0.7rem; margin-top: 0.7rem; }
+.ro { display: grid; align-content: start; gap: 0.25rem; padding: 0.6rem 0.9rem 0.7rem; border: 1px solid var(--line); border-left: 3px solid var(--c); background: rgba(127, 227, 255, 0.05); }
+.ro .v { font-family: var(--mono); font-size: 2.2rem; font-weight: 700; line-height: 1.1; letter-spacing: 0.02em; color: var(--c); text-shadow: 0 0 14px rgba(127, 227, 255, 0.35); }
+.ro .k { font-size: 0.9rem; color: #d3edf6; }
+.src { font-size: 0.9rem; color: var(--ink-2); margin-top: 0.9rem; overflow-wrap: anywhere; }
+.src code { font-size: 0.92em; }
+ul.plainlist { list-style: none; margin: 0; padding: 0; max-width: 115ch; display: grid; gap: 0.45rem; }
+ul.plainlist li { padding: 0.4rem 0.8rem; border-left: 3px solid var(--amber); background: rgba(255, 176, 58, 0.07); color: var(--ink); }
+.cmds { display: grid; grid-template-columns: max-content 1fr; gap: 0.45rem 1.4rem; align-items: baseline; padding: 0.8rem 1rem; background: #010a10; border: 1px solid var(--line); border-top: 3px solid var(--line-strong); font-family: var(--mono); font-size: 0.86rem; overflow-x: auto; }
+.cmds code { font-size: 1em; color: var(--ink); white-space: nowrap; }
+.cmds code::before { content: "$ "; color: var(--green); font-weight: 700; }
+.cmds span { color: var(--ink-2); }
+.cmds span::before { content: "# "; color: var(--dimc); }
+table.dev { font-size: 0.82rem; table-layout: fixed; }
+table.dev th { position: sticky; top: 3.3rem; z-index: 2; background: #072636; border-bottom: 0; box-shadow: inset 0 -2px 0 var(--line-strong); }
+table.dev th:nth-child(1) { width: 3rem; } table.dev th:nth-child(2) { width: 7.2rem; } table.dev th:nth-child(3) { width: 30%; } table.dev th:nth-child(4) { width: 21%; }
+table.dev td { overflow-wrap: anywhere; line-height: 1.35; }
+table.dev td:first-child { font-family: var(--mono); font-weight: 700; color: var(--c); }
+table.dev td:nth-child(2) { font-family: var(--mono); color: var(--ink-2); }
+table.dev tbody tr:nth-child(even) td { background-color: rgba(127, 227, 255, 0.035); }
+table.dev code { color: #bfeaff; font-size: 0.96em; }
+@media (max-width: 1579px) { .duo { grid-template-columns: 1fr; } .duo > div:first-child { max-width: 45rem; } }
+@media (max-width: 900px) { .cmds { grid-template-columns: 1fr; gap: 0.15rem; } .cmds span { margin-bottom: 0.5rem; } table.dev { table-layout: auto; } table.dev th { position: static; } }
+#tip { position: fixed; z-index: 20; pointer-events: none; background: rgba(3, 18, 28, 0.96); color: var(--ink); border: 1px solid var(--line-strong); border-left: 3px solid var(--c); padding: 0.45rem 0.7rem; font-size: 0.85rem; white-space: pre-line; max-width: 24rem; display: none; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
+@media (max-width: 1250px) { .body { grid-template-columns: 1fr 1fr; } .body .log { grid-column: 1 / -1; order: 3; } .duo { grid-template-columns: 1fr; } }
+@media (max-width: 800px) { html { font-size: 16px; } .panels.two, .body { grid-template-columns: 1fr; } .top { flex-wrap: wrap; height: auto; padding: 0.4rem 1rem; gap: 0.4rem 1rem; } .tabs button { padding: 0.4rem 0.6rem; } }
+@media (prefers-reduced-motion: reduce) { .brow .fill, .col .stem div { transition: none; } }
+
+/* Glance mode is the default: explanations, long captions and the big tables carry .nt and show only when NOTES is on (button, key n, #...&notes=1). .gl is the short form shown only in glance mode. */
+body:not(.notes-on) .nt { display: none !important; }
+body.notes-on .gl { display: none !important; }
+#notesbtn[aria-pressed="true"] { background: var(--c); color: #021019; border-color: var(--c); }
+.nt.tablewrap, .nt > .tablewrap { margin-top: 0.8rem; }
+
+/* Results as a dashboard: read-outs on top, then chart panels, two side by side on a wide screen. */
+.dash { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+@media (min-width: 1500px) { .dash { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+body.notes-on .dash { grid-template-columns: minmax(0, 1fr); }
+.dash > .wide { grid-column: 1 / -1; }
+.dash section.block { margin-bottom: 0; }
+.dash section.block > svg { max-width: 54rem; margin: 0 auto; }
+.dash section.block.wide > svg { max-width: none; }
+section.block > h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.9rem; }
+p.cap1 { color: var(--ink-2); font-size: 0.86rem; margin: 0.5rem 0 0.5rem; }
+p.cap1 .chip { margin-right: 0.5rem; }
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.7rem; }
+@media (min-width: 1500px) { .kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.kpi { display: grid; align-content: start; gap: 0.15rem; padding: 0.6rem 0.9rem 0.7rem; border: 1px solid var(--line); border-top: 3px solid var(--c); background: var(--glass); min-width: 0; }
+.kpi .k { font-family: var(--mono); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); }
+.kpi .v { font-family: var(--mono); font-size: 2.2rem; font-weight: 700; line-height: 1.15; color: var(--c); text-shadow: 0 0 14px rgba(127, 227, 255, 0.35); white-space: nowrap; }
+.kpi.good { border-top-color: var(--green); } .kpi.good .v { color: var(--green); text-shadow: 0 0 14px rgba(61, 255, 160, 0.3); }
+.kpi .d { font-size: 0.82rem; color: #d3edf6; }
+.hyps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.7rem; margin-top: 0.8rem; }
+@media (min-width: 1500px) { .hyps { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.hyp { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; padding: 0.6rem 0.8rem 0.7rem; border: 1px solid var(--line); border-left: 4px solid var(--ink-2); background: rgba(127, 227, 255, 0.05); min-width: 0; }
+.hyp.yes { border-left-color: var(--green); } .hyp.no { border-left-color: var(--red); }
+.hyp .id { font-family: var(--mono); font-size: 1.5rem; font-weight: 700; line-height: 1; color: var(--c); display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.hyp .n { font-family: var(--mono); font-size: 1.6rem; font-weight: 700; line-height: 1.15; color: var(--ink); }
+.hyp .n.two { font-size: 1.08rem; line-height: 1.3; white-space: nowrap; }
+.hyp .d { font-size: 0.82rem; color: #d3edf6; overflow-wrap: anywhere; }
+.hyp .st { font-size: 0.82rem; color: var(--ink-2); margin-top: auto; padding-top: 0.3rem; border-top: 1px solid var(--line); width: 100%; }
+.heat { display: grid; gap: 4px; margin-top: 0.6rem; align-items: stretch; }
+.heat span { display: flex; align-items: center; justify-content: center; text-align: center; min-width: 0; }
+.heat .hh { font-size: 0.8rem; line-height: 1.15; color: #d3edf6; padding: 0 0.15rem 0.3rem; align-items: flex-end; }
+.heat .ha { font-family: var(--mono); font-weight: 700; color: var(--c); justify-content: flex-start; }
+.heat .hc { font-family: var(--mono); font-size: 0.95rem; height: 2.5rem; color: #d3edf6; border: 1px solid var(--rule-soft); white-space: nowrap; }
+.heat .hc.best { font-weight: 700; color: #fff; border-color: var(--line-strong); }
+
+/* Incident player: two small charts under the cost columns, lines drawn in a stretched box with the labels as page text so they keep their size. */
+.minis { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-top: 0.9rem; }
+.mini .mk { font-family: var(--mono); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); white-space: nowrap; }
+.mini .mk b { color: var(--ink); margin-left: 0.4rem; }
+.mini .plot { position: relative; height: 4.4rem; margin-top: 0.3rem; border-left: 1.5px solid var(--line-strong); border-bottom: 1.5px solid var(--line-strong); background: linear-gradient(to top, rgba(127, 227, 255, 0.07), rgba(127, 227, 255, 0)); }
+.mini .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.mini .plot i { position: absolute; width: 0.6rem; height: 0.6rem; border-radius: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 2px #041521; }
+.mini .mx { display: flex; justify-content: space-between; gap: 0.3rem; font-size: 0.78rem; color: var(--ink-2); margin-top: 0.15rem; white-space: nowrap; }
+.mini .mx .thr { color: var(--bad-ink); font-weight: 700; }
+
+/* Evidence at a glance: count tiles, sources as chips, the deviation log as numbered marks grouped by date. */
+body:not(.notes-on) .readouts { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
+@media (min-width: 1500px) { body:not(.notes-on) .readouts { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); } }
+.ro .k.gl { font-family: var(--mono); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.srcs { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; margin-top: 0.8rem; align-items: center; }
+.srcs .chip { text-transform: none; letter-spacing: 0; color: #d3edf6; }
+.srcs .chip b { color: var(--c); }
+.devstrip { display: flex; flex-wrap: wrap; gap: 0.7rem 1.6rem; margin-top: 0.7rem; }
+.devgroup .dk { font-family: var(--mono); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; color: var(--ink-2); margin-bottom: 0.3rem; }
+.devgroup .dk b { color: var(--c); }
+.devgroup .marks { display: flex; flex-wrap: wrap; gap: 4px; }
+.devmark { width: 2.5rem; height: 2.3rem; padding: 0; border: 1px solid var(--line-strong); border-radius: 0; background: rgba(127, 227, 255, 0.1); font-family: var(--mono); font-size: 0.86rem; font-weight: 700; color: var(--ink); cursor: pointer; }
+.devmark:hover { background: rgba(127, 227, 255, 0.28); }
+.devmark[aria-pressed="true"] { background: var(--c); color: #021019; border-color: var(--c); }
+.devdetail { margin-top: 0.8rem; padding: 0.6rem 0.9rem; border: 1px solid var(--line); border-left: 4px solid var(--c); background: rgba(127, 227, 255, 0.06); max-width: 120ch; overflow-wrap: anywhere; }
+.devdetail .dh { font-family: var(--mono); font-weight: 700; color: var(--c); letter-spacing: 0.08em; font-size: 0.86rem; }
+.devdetail .dc { font-weight: 700; margin: 0.2rem 0; }
+.devdetail .dr { color: #d3edf6; font-size: 0.92rem; }
+.devdetail .dr b { font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); margin-right: 0.5rem; }
+.devdetail code { color: #bfeaff; }
+
+/* The network view: a map on a dark table, full width under the top bar. Its colours are the page colours of :root. */
+html.ops-on main { padding: 0; max-width: none; }
+html.ops-on body { background: #01080e; }
+.ops { position: relative; height: calc(100vh - 3.3rem); min-height: 620px; overflow: hidden; color: #d6f4ff; font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.04em;
+  background: radial-gradient(ellipse at 50% 38%, #0a2a3d 0%, #041521 55%, #01080e 100%); }
+.ops::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, rgba(127, 227, 255, 0.035) 0 1px, transparent 1px 4px); }
+#ops-stage { position: absolute; inset: 0; }
+#ops-stage canvas { display: block; touch-action: none; cursor: grab; }
+.ops-flat { display: none; position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); max-width: 34rem; text-align: center; color: var(--dimc); font-size: 0.9rem; }
+.ops.flat .ops-flat { display: block; }
+.ops-head { position: absolute; left: 0; right: 0; top: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; padding: 0.55rem 1rem; pointer-events: none;
+  background: linear-gradient(to bottom, rgba(1, 10, 16, 0.9), rgba(1, 10, 16, 0)); z-index: 2; }
+.ops-title { font-weight: 700; font-size: 0.86rem; letter-spacing: 0.22em; color: var(--c); }
+.ops-title span { color: var(--dimc); font-weight: 400; letter-spacing: 0.06em; } .ops-title b { color: #eafaff; font-size: 1.1rem; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+.transport .clock b { color: var(--c); font-variant-numeric: tabular-nums; } .transport .clock { font-family: var(--mono); white-space: nowrap; }
+.ops-now { justify-self: center; padding: 0.35rem 0.9rem; border: 1px solid rgba(127, 227, 255, 0.5); background: var(--glass); font-size: 0.86rem; white-space: nowrap; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
+.ops .tag { font-weight: 700; margin-right: 0.7rem; color: var(--c); }
+.ops .tag.red, .ops li.red .t { color: var(--red); } .ops .tag.amber, .ops li.amber .t { color: var(--amber); } .ops .tag.green, .ops li.green .t { color: var(--green); }
+.ops-status { justify-self: end; font-weight: 700; letter-spacing: 0.2em; color: var(--c); padding: 0.3rem 0.7rem; border-left: 3px solid currentColor; background: var(--glass); }
+.ops-status.green { color: var(--green); } .ops-status.amber { color: var(--amber); }
+.ops-panel { position: absolute; top: 3.4rem; width: 26rem; max-height: calc(100% - 9.2rem); overflow: auto; padding: 0.7rem 0.8rem; background: var(--glass); border: 1px solid rgba(127, 227, 255, 0.32); z-index: 2;
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px)); backdrop-filter: blur(2px); }
+.ops-left { left: 0.9rem; width: 24rem; } .ops-right { right: 0.9rem; width: 28rem; height: calc(100% - 9.2rem); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.ops-cap { color: var(--c); font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; font-size: 0.68rem; margin: 0.15rem 0 0.45rem; padding-bottom: 0.25rem; border-bottom: 1px solid rgba(127, 227, 255, 0.3); }
+.ops-cap:not(:first-child) { margin-top: 0.8rem; }
+.ops-choices { display: grid; gap: 0.3rem; }
+.ops-choices label { display: grid; grid-template-columns: 5.6rem 1fr; align-items: center; gap: 0.4rem; color: var(--dimc); }
+.ops select { width: 100%; min-width: 0; background: #06202f; color: #d6f4ff; border: 1px solid rgba(127, 227, 255, 0.4); border-radius: 0; padding: 0.2rem 0.3rem; font-family: var(--mono); font-size: 0.72rem; }
+.ops-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.55rem; }
+.ops-chips span { padding: 0.14rem 0.45rem; border: 1px solid rgba(127, 227, 255, 0.3); color: #eafaff; white-space: nowrap; } .ops-chips span b { color: var(--dimc); font-weight: 400; margin-right: 0.4rem; } .ops-chips span.red { border-color: var(--red); }
+.ops-lab { margin-top: 0.55rem; } .ops-lab button { width: 100%; border-color: var(--red); color: #ffd9de; font-weight: 700; } .ops-lab button:hover:not(:disabled) { background: rgba(255, 64, 85, 0.22); } .ops-lab div { margin-top: 0.3rem; color: var(--dimc); font-size: 0.66rem; } .ops-lab div.bad { color: var(--red); }
+.ops-term .lab { color: #a8cfdc; } .ops-term .lab .p { color: var(--red); } .ops-term .lab.bad { color: var(--red); } .ops-term .lab .c { float: right; color: var(--dimc); }
+.ops-status.red { color: var(--red); }
+.ops-key { margin-top: 0.4rem; color: var(--dimc); font-size: 0.66rem; } .ops-key i { display: inline-block; vertical-align: middle; margin: 0 0.35rem 0 0; } .ops-key .tru { margin-left: 0.9rem; }
+.ops-key .thr { width: 2px; height: 0.8rem; background: #eafaff; } .ops-key .tru { border-left: 0.5rem solid var(--red); border-top: 0.3rem solid transparent; border-bottom: 0.3rem solid transparent; }
+.ops .k { color: var(--dimc); } .ops .v { color: #eafaff; }
+.ops-belief .row { display: grid; grid-template-columns: 12.6rem 1fr 3.2rem; align-items: center; gap: 0.4rem; padding: 0.12rem 0; color: #a8cfdc; }
+.ops-belief .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ops-belief .bar { position: relative; height: 0.55rem; background: rgba(127, 227, 255, 0.12); }
+.ops-belief .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c2); transition: width 0.5s ease; }
+.ops-belief .bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #eafaff; }
+.ops-belief .num { text-align: right; }
+.ops-belief .row.lead { color: var(--amber); } .ops-belief .row.lead .bar i { background: var(--amber); }
+.ops-belief .row.true .name::before { content: "\25B6  "; color: var(--red); }
+.ops-termbar { display: flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.7rem; background: rgba(127, 227, 255, 0.12); border-bottom: 1px solid rgba(127, 227, 255, 0.3); color: var(--c); font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; font-size: 0.68rem; }
+.ops-termbar i { width: 0.5rem; height: 0.5rem; border-radius: 50%; border: 1px solid var(--c); } .ops-termbar span { margin-left: 0.4rem; white-space: nowrap; } .ops-termbar .who { margin-left: auto; color: var(--dimc); font-weight: 400; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ops-term { flex: 1; min-height: 9rem; overflow: auto; padding: 0.5rem 0.7rem 0.6rem; background: rgba(1, 10, 16, 0.72); font-size: 0.76rem; letter-spacing: 0; line-height: 1.42; scrollbar-width: thin; }
+.ops-term .blk { padding: 0.18rem 0 0.3rem 0.5rem; border-left: 2px solid rgba(127, 227, 255, 0.18); margin-bottom: 0.25rem; opacity: 0.62; } .ops-term .blk.now { border-left-color: var(--c); opacity: 1; }
+.ops-term .ln { display: grid; grid-template-columns: 1fr auto; gap: 0.6rem; } .ops-term .ln .c { color: var(--dimc); white-space: nowrap; }
+.ops-term .p { color: var(--c); font-weight: 700; margin-right: 0.45rem; } .ops-term .cmd { color: #eafaff; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ops-term .out { color: #a8cfdc; } .ops-term .out b { color: #eafaff; } .ops-term .amber b, .ops-term .p.amber { color: var(--amber); } .ops-term .red b, .ops-term .p.red { color: var(--red); } .ops-term .green b, .ops-term .p.green { color: var(--green); }
+.ops-term .say { color: var(--amber); } .ops-term .say .p { color: var(--amber); } .ops-term .say .then { color: #eafaff; }
+.ops-term .fin { margin-top: 0.2rem; font-weight: 700; letter-spacing: 0.12em; } .ops-term .fin.green { color: var(--green); } .ops-term .fin.amber { color: var(--amber); }
+.ops-term .cur { display: inline-block; width: 0.5rem; height: 0.95rem; background: var(--c); vertical-align: text-bottom; animation: ops-blink 1s steps(1) infinite; }
+.ops-term .blk.fresh .late1 { animation: ops-late 0.25s 0.55s both; } .ops-term .blk.fresh .late2 { animation: ops-late 0.25s 0.95s both; }
+@keyframes ops-blink { 50% { opacity: 0; } } @keyframes ops-late { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ops-term .cur, .ops-term .blk.fresh .late1, .ops-term .blk.fresh .late2 { animation: none; } }
+.ops-charts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.7rem; padding: 0.5rem 0.7rem 0.3rem; border-top: 1px solid rgba(127, 227, 255, 0.3); }
+.ops-charts .k { font-size: 0.62rem; letter-spacing: 0.1em; white-space: nowrap; } .ops-charts .k b { color: var(--c); font-size: 0.95rem; letter-spacing: 0; margin-left: 0.3rem; }
+.ops-charts svg { display: block; width: 100%; height: auto; margin-top: 0.2rem; overflow: visible; } .ops-charts svg text { font-family: var(--mono); font-size: 11px; fill: #a8cfdc; }
+.ops-split { display: flex; height: 0.5rem; margin-top: 0.3rem; background: rgba(127, 227, 255, 0.1); } .ops-split i { display: block; height: 100%; }
+.ops-count { display: flex; gap: 0.4rem 1rem; flex-wrap: wrap; padding: 0.15rem 0.7rem 0.55rem; color: var(--dimc); font-size: 0.68rem; } .ops-count b { color: #eafaff; margin-left: 0.35rem; } .ops-count i { display: inline-block; width: 0.55rem; height: 0.55rem; margin-right: 0.35rem; }
+.ops-foot { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.4rem 1.4rem; align-items: center; padding: 0.6rem 1rem 0.7rem; z-index: 2;
+  background: linear-gradient(to top, rgba(1, 10, 16, 0.94), rgba(1, 10, 16, 0)); }
+.ops-transport { display: flex; align-items: center; gap: 0.35rem; grid-row: 1 / 3; }
+.ops button { font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.14em; color: var(--c); background: var(--glass); border: 1px solid rgba(127, 227, 255, 0.55); padding: 0.45rem 0.8rem; cursor: pointer; }
+.ops button:hover:not(:disabled) { background: rgba(127, 227, 255, 0.18); } .ops button:disabled { opacity: 0.35; cursor: default; }
+.ops button.go, .ops button.go:hover:not(:disabled) { background: var(--c); color: #021019; font-weight: 700; min-width: 5.4rem; } .ops-transport button, #ops-step { white-space: nowrap; }
+#ops-step { margin-left: 0.7rem; color: var(--c); font-weight: 700; letter-spacing: 0.16em; }
+.ops-truth { display: flex; align-items: center; gap: 0.8rem; color: var(--red); justify-self: end; max-width: 100%; } .ops-truth span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ops-truth button { white-space: nowrap; flex: none; }
+.ops-truth button { padding: 0.2rem 0.5rem; font-size: 0.64rem; }
+.ops-legend { white-space: nowrap; display: flex; align-items: center; gap: 0.45rem; color: var(--dimc); justify-self: end; font-size: 0.68rem; }
+.ops-legend i { width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-left: 0.6rem; box-shadow: 0 0 8px currentColor; }
+.ops-legend .c-red { background: var(--red); color: var(--red); } .ops-legend .c-amber { background: var(--amber); color: var(--amber); } .ops-legend .c-white { background: #eafaff; color: #eafaff; } .ops-legend .c-green { background: var(--green); color: var(--green); }
+.ops-legend span { margin-left: 1.2rem; }
+@media (max-width: 1450px) { .ops-panel { width: 19.5rem; } .ops-right { width: 22rem; } .ops-belief .row { grid-template-columns: 10.4rem 1fr 3rem; } .ops-legend span { display: none; } }
+@media (max-width: 900px) { .ops { height: auto; min-height: 0; display: flex; flex-direction: column; } #ops-stage { position: relative; height: 56vh; } .ops-head, .ops-foot, .ops-panel { position: static; width: auto; height: auto; max-height: none; clip-path: none; }
+  .ops-head { grid-template-columns: 1fr; justify-items: start; } .ops-now, .ops-status { justify-self: start; white-space: normal; } .ops-foot { grid-template-columns: 1fr; } .ops-transport { grid-row: auto; flex-wrap: wrap; } .ops-truth, .ops-legend { justify-self: start; flex-wrap: wrap; } }
+@media (prefers-reduced-motion: reduce) { .ops-belief .bar i { transition: none; } }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Network Detective</h1>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-view="ops" aria-selected="false">Network view</button>
+    <button role="tab" data-view="player" aria-selected="true">Incident player</button>
+    <button role="tab" data-view="results" aria-selected="false">Results</button>
+    <button role="tab" data-view="evidence" aria-selected="false">Evidence</button>
+  </div>
+  <span class="space"></span>
+  <button class="plain" id="notesbtn" type="button" aria-pressed="false" title="Show or hide the explanations and the full tables (key n)">Notes</button>
+  <span class="badge" id="mode"><span class="dot"></span><span id="modetext">Recorded traces</span></span>
+</div>
+<main>
+  <div class="view on" id="view-player">
+    <p class="intro nt">One fault is put into a small campus network and a user reports a problem. The agent runs tests, updates how likely each of nine possible causes is, repairs when it is sure enough, and checks that the user's service is back. Every cost is counted in seconds.</p>
+    <div class="choices" id="choices"></div>
+    <div class="transport">
+      <button class="plain" id="first" type="button" title="Back to the ticket">Start</button>
+      <button class="plain" id="back" type="button" title="One step back (left arrow)">Back</button>
+      <button class="plain play" id="play" type="button" title="Play or pause (space)">Play</button>
+      <button class="plain" id="next" type="button" title="One step forward (right arrow)">Next</button>
+      <span class="where" id="where"></span>
+      <span class="where clock" id="clock" title="Recorded seconds since the fault was put in. Playing waits as long as each step took."></span>
+      <button class="plain" id="speed" type="button" title="Playing speed: real time, 4 times or 16 times faster" onclick="nextSpeed()"></button>
+      <div class="track" id="track"></div>
+      <span class="keys nt">Left and right arrows step, space plays</span>
+    </div>
+    <div id="notes"></div>
+    <div class="panels" id="panels"></div>
+  </div>
+  <div class="view" id="view-ops">
+    <div class="ops" id="ops">
+      <div id="ops-stage"></div>
+      <div class="ops-flat">This browser cannot draw the 3D map. The panels below still follow the recorded steps; the Incident player tab shows the same incident in full.</div>
+      <div class="ops-head">
+        <div class="ops-title" id="ops-timer"></div>
+        <div class="ops-now" id="ops-now"></div>
+        <div class="ops-status" id="ops-status"></div>
+      </div>
+      <div class="ops-panel ops-left">
+        <div class="ops-cap">Incident</div>
+        <div class="ops-choices" id="ops-choices"></div>
+        <div class="ops-chips" id="ops-ticket"></div>
+        <div class="ops-lab" id="ops-lab" hidden><button type="button" id="ops-inject"></button><div id="ops-labnote"></div></div>
+        <div class="ops-cap">Belief by cause</div>
+        <div class="ops-belief" id="ops-belief"></div>
+        <div class="ops-key"><i class="thr"></i>repair threshold<i class="tru"></i>injected fault (agent cannot see it)</div>
+      </div>
+      <div class="ops-panel ops-right">
+        <div class="ops-termbar"><i></i><i></i><i></i><span>Agent terminal</span><span class="who" id="ops-termwho"></span></div>
+        <div class="ops-term" id="ops-term" role="log" aria-label="What the agent does and answers, step by step"></div>
+        <div class="ops-charts">
+          <div><div class="k">CONFIDENCE</div><div id="ops-conf"></div></div>
+          <div><div class="k"><span id="ops-costnote">COST CHARGED</span> <b id="ops-cost"></b></div><div id="ops-costchart"></div><div class="ops-split" id="ops-split"></div></div>
+        </div>
+        <div class="ops-count" id="ops-clock"></div>
+      </div>
+      <div class="ops-foot">
+        <div class="ops-transport">
+          <button type="button" id="ops-first">START</button><button type="button" id="ops-back">BACK</button><button type="button" id="ops-play" class="go">PLAY</button><button type="button" id="ops-next">NEXT</button>
+          <span id="ops-step"></span><button type="button" id="ops-speed" title="Playing speed: real time, 4 times or 16 times faster"></button>
+        </div>
+        <div class="ops-truth"><span id="ops-truth"></span><button type="button" id="ops-reveal" aria-pressed="true">HIDE THE INJECTED FAULT</button></div>
+        <div class="ops-legend"><i class="c-red"></i>fault, user cut off<i class="c-amber"></i>suspected<i class="c-white"></i>test<i class="c-green"></i>repair, service back<span>arrows: step &middot; space: play</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="view" id="view-results"></div>
+  <div class="view" id="view-evidence"></div>
+</main>
+<div id="tip"></div>
+<script id="nd-data" type="application/json">/*ND_DATA*/</script>
+<script>/*ND_THREE*/</script>
+<script>
+"use strict";
+// ---------- data and small helpers ----------
+const D = JSON.parse(document.getElementById("nd-data").textContent);     // everything the page shows, written by demo/build.py
+const F = D.model.faults, KIND = D.kinds, RF = D.row_fields, TERMS = D.terms;
+const TERM_NAME = { cost_tests_s: "Tests", cost_repairs_s: "Repairs", cost_damage_s: "Damage", cost_agent_s: "Agent", cost_escalation_s: "Escalation", cost_outage_s: "Outage" };
+const TERM_HELP = { cost_tests_s: "Time the tests took, the effort of reading their output and the traffic they sent", cost_repairs_s: "Time to apply each repair, wait for the network to settle and check the service",
+  cost_damage_s: "Estimated clean-up when a repair broke something else (a charge, nothing was executed)", cost_agent_s: "The agent's own computing time, known at the end",
+  cost_escalation_s: "Fixed handling time when the incident is handed to a human", cost_outage_s: "Users affected multiplied by the time without service" };
+const SERIES = ["--s1", "--s2", "--s6", "--s4", "--s5", "--s3"];           // fixed colour order: a colour belongs to an arm, never to a rank. Cyan, amber, white first: apart for every kind of colour vision
+const MAIN = Object.keys(D.arms).filter(a => !D.arms[a].exploratory);
+const ARM_ORDER = ["A", "B", "E", "Ex0.5", "Ex2", "Ex3"].filter(a => MAIN.includes(a)).concat(Object.keys(D.arms).filter(a => D.arms[a].exploratory).sort());
+const TAU_ORDER = ["0.5", "0.6", "0.7", "0.8", "0.9", "0.95", "schedule"];
+
+function h(tag, attrs, ...kids) {                                         // build one HTML element
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v; else if (k === "text") el.textContent = v; else if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat(3)) if (kid !== null && kid !== undefined && kid !== false) el.append(kid);
+  return el;
+}
+function s(tag, attrs, ...kids) {                                         // build one SVG element
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) { if (k === "text") el.textContent = v; else el.setAttribute(k, v); }
+  for (const kid of kids.flat(3)) if (kid) el.append(kid);
+  return el;
+}
+function sec(v) {                                                         // seconds, with a precision that fits the size
+  if (v === null || v === undefined || Number.isNaN(v)) return "n/a";
+  if (v === 0) return "0 s";
+  if (Math.abs(v) < 0.01) return "<0.01 s";
+  return (Math.abs(v) < 10 ? v.toFixed(2) : Math.abs(v) < 100 ? v.toFixed(1) : v.toFixed(0)) + " s";
+}
+const n1 = v => (v === null || v === undefined) ? "n/a" : Number(v).toFixed(1);
+const pct = v => (v === null || v === undefined) ? "n/a" : (100 * v).toFixed(1).replace(/\.0$/, "") + "%";
+const words = id => String(id || "").replace(/^repair_/, "").replace(/_/g, " ");
+const tauText = t => t === "schedule" ? "cost-dependent" : t;
+const armLabel = a => D.arms[a] ? (D.arms[a].exploratory ? D.arms[a].name + " (" + D.arms[a].title + ")" : a + ": " + D.arms[a].title) : a;
+function rowOf(run) { const o = {}; RF.forEach((k, i) => o[k] = run.row[i]); return o; }
+function interval(lo, hi) { return (lo === null || lo === undefined) ? "n/a" : "[" + n1(lo) + ", " + n1(hi) + "]"; }
+
+// ---------- tooltips ----------
+const tip = document.getElementById("tip");
+document.addEventListener("mousemove", e => {
+  const el = e.target.closest ? e.target.closest("[data-tip]") : null;
+  if (!el) { tip.style.display = "none"; return; }
+  tip.textContent = el.getAttribute("data-tip"); tip.style.display = "block";
+  const w = tip.offsetWidth, hgt = tip.offsetHeight;
+  tip.style.left = Math.min(e.clientX + 14, window.innerWidth - w - 8) + "px";
+  tip.style.top = (e.clientY + 16 + hgt > window.innerHeight ? e.clientY - hgt - 10 : e.clientY + 16) + "px";
+});
+
+// ---------- the incident player ----------
+const RUNS = new Map();                                                   // "instance|arm|tau" -> embedded incident (the first recorded seed)
+for (const r of D.runs) RUNS.set(r.instance + "|" + r.arm + "|" + r.tau, r);
+const FETCHED = new Map();                                                // "instance|arm|tau|seed" -> incident computed by the local server
+const S = { fault: null, inst: 0, arm: "E", tau: "0.9", seed: null, cmp: "", pos: 0, live: false, playing: false, timer: null, shown: [], note: "", speed: 1, t0: 0 };
+
+const armsFor = inst => ARM_ORDER.filter(a => TAU_ORDER.some(t => RUNS.has(inst + "|" + a + "|" + t)));
+const tausFor = (inst, arm) => TAU_ORDER.filter(t => RUNS.has(inst + "|" + arm + "|" + t));
+function instLabel(i) {
+  const x = D.instances[i], p = Object.entries(x.params || {}).filter(([k]) => k !== "host_name" && k !== "intf_name").map(([k, v]) => k.replace(/_/g, " ") + " " + v).join(", ");
+  return "user on " + x.ticket_pc + (x.host ? ", fault at " + x.host + (x.intf ? " " + x.intf : "") : "") + (p ? " (" + p + ")" : "");
+}
+function normalise() {                                                    // keep every choice inside what exists for the chosen incident
+  const faults = F.filter(f => D.instances.some(x => x.fault === f));
+  if (!faults.includes(S.fault)) S.fault = faults[0];
+  if (!D.instances[S.inst] || D.instances[S.inst].fault !== S.fault) S.inst = D.instances.findIndex(x => x.fault === S.fault);
+  const arms = armsFor(S.inst);
+  if (!arms.includes(S.arm)) S.arm = arms.includes("E") ? "E" : arms[0];
+  const taus = tausFor(S.inst, S.arm);
+  if (!taus.includes(S.tau)) S.tau = taus.includes("0.9") ? "0.9" : taus[0];
+  const base = RUNS.get(S.inst + "|" + S.arm + "|" + S.tau);
+  if (S.seed === null || !S.live) S.seed = base ? base.seed : 0;
+  const others = armsFor(S.inst).filter(a => a !== S.arm && RUNS.has(S.inst + "|" + a + "|" + S.tau));
+  if (S.cmp && !others.includes(S.cmp)) S.cmp = "";
+  return { faults, arms, taus, others, base };
+}
+function drawChoices() {
+  const c = normalise(), box = document.getElementById("choices");
+  const sel = (label, value, options, on) => h("label", {}, label, h("select", { onchange: e => { on(e.target.value); S.pos = 0; refresh(); } },
+    options.map(([v, t]) => h("option", { value: v, selected: String(v) === String(value), text: t }))));
+  const seed = h("input", { type: "number", min: "0", max: "2147483647", step: "1", value: S.seed, disabled: !S.live,
+    title: S.live ? "Any whole number: the project's code runs this replay now" : "Start the local server (uv run python -m demo.serve) to try other seeds",
+    onchange: e => { const v = Math.floor(Number(e.target.value)); S.seed = (Number.isFinite(v) && v >= 0 && v <= 2147483647) ? v : (c.base ? c.base.seed : 0); S.pos = 0; refresh(); } });
+  box.replaceChildren(...[
+    sel("Fault put into the network", S.fault, c.faults.map(f => [f, words(f)]), v => { S.fault = v; S.seed = null; }),
+    sel("Recorded instance", S.inst, D.instances.map((x, i) => [i, x]).filter(([, x]) => x.fault === S.fault).map(([i]) => [i, instLabel(i)]), v => { S.inst = Number(v); S.seed = null; }),
+    sel("Agent (arm)", S.arm, c.arms.map(a => [a, armLabel(a) + (D.arms[a].exploratory ? " [exploratory]" : "")]), v => { S.arm = v; }),
+    sel("Repair threshold", S.tau, c.taus.map(t => [t, tauText(t)]), v => { S.tau = v; }),
+    h("label", {}, S.live ? "Seed (any number)" : "Seed (recorded)", seed),
+    S.live ? h("button", { class: "plain", type: "button", text: "Random seed", onclick: () => { S.seed = Math.floor(Math.random() * 1e6); S.pos = 0; refresh(); } }) : null,
+    sel("Compare with", S.cmp, [["", "nobody"]].concat(c.others.map(a => [a, armLabel(a)])), v => { S.cmp = v; })].filter(Boolean));
+}
+async function getRun(arm) {                                              // the incident to show for one arm: computed now when the server answers, else the embedded trace
+  const base = RUNS.get(S.inst + "|" + arm + "|" + S.tau);
+  if (S.live && D.arms[arm] && !D.arms[arm].exploratory) {
+    const key = [S.inst, arm, S.tau, S.seed].join("|");
+    if (FETCHED.has(key)) return { run: FETCHED.get(key), live: true };
+    try {
+      const q = new URLSearchParams({ instance: D.instances[S.inst].id, arm, tau: S.tau, seed: String(S.seed) });
+      const resp = await fetch("api/replay?" + q.toString(), { cache: "no-store" });
+      if (!resp.ok) throw new Error((await resp.json()).error || resp.statusText);
+      const got = await resp.json();
+      FETCHED.set(key, got.run);
+      return { run: got.run, live: true };
+    } catch (err) { S.note = "The local server did not answer (" + err.message + "). Showing the recorded trace instead."; }
+  }
+  return { run: base, live: false };
+}
+let ticket = 0;                                                           // guards against an older answer arriving after a newer choice
+async function refresh() {
+  if (LAB.busy) { drawPlayer(); return; }                                 // a fault is in the lab: the choices wait until it is reset
+  LAB.x = null;                                                           // any new choice leaves the live incident
+  stop(); S.note = ""; drawChoices();
+  const mine = ++ticket, arms = [S.arm].concat(S.cmp ? [S.cmp] : []);
+  const got = await Promise.all(arms.map(getRun));
+  if (mine !== ticket) return;
+  S.shown = got.map((g, i) => ({ arm: arms[i], run: g.run, live: g.live })).filter(x => x.run).map(x => ({ ...x, row: rowOf(x.run) }));
+  S.pos = Math.min(S.pos, lastPos());
+  drawPlayer();
+}
+const lastPos = () => Math.max(0, ...S.shown.map(x => x.run.steps.length - 1));
+// ---------- playing follows the recorded clock: the wait before a step is the time that step took in the trace ----------
+const SPEEDS = [1, 4, 16];
+function clockAt(k) { const x = S.shown[0]; return x ? x.run.steps[Math.max(0, Math.min(k, x.run.steps.length - 1))][9] : 0; }   // recorded seconds since the fault, after step k
+function clockNow() {                                                     // while playing, the clock runs on until the next step arrives
+  if (LAB.x && LAB.x.run.pending) return LAB.t0 ? (performance.now() - LAB.t0) / 1000 : 0;   // a live incident: real seconds since the injection
+  if (!S.playing || S.pos >= lastPos()) return clockAt(S.pos);
+  return Math.min(clockAt(S.pos + 1), clockAt(S.pos) + (performance.now() - S.t0) / 1000 * S.speed);
+}
+function arm() {                                                          // wait for the next step as long as the trace says (a short floor keeps every step readable)
+  clearTimeout(S.timer); if (!S.playing || S.pos >= lastPos()) return;
+  S.t0 = performance.now(); S.timer = setTimeout(() => go(S.pos + 1), Math.max(900, (clockAt(S.pos + 1) - clockAt(S.pos)) * 1000 / S.speed));
+}
+function tick() {                                                         // the clock read-outs of both views
+  const x = (LAB.x && LAB.x.run.pending) ? LAB.x : S.shown[0]; if (!x) return;
+  const end = clockAt(lastPos()), txt = "T+ " + clockNow().toFixed(1) + " s", of = LAB.x && LAB.x.run.pending ? " live" : " of " + end.toFixed(1) + " s", sp = S.speed === 1 ? "1× real time" : S.speed + "× faster";
+  const a = document.getElementById("clock"), b = document.getElementById("ops-timer"), c = document.getElementById("speed"), d = document.getElementById("ops-speed");
+  if (a) a.replaceChildren(h("b", { text: txt }), of); if (b) b.replaceChildren("CLOCK ", h("b", { text: txt }), h("span", { text: of + " since the fault" }));
+  if (c) c.textContent = "Speed: " + sp; if (d) d.textContent = sp.toUpperCase();
+}
+function nextSpeed() { S.speed = SPEEDS[(SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length]; arm(); tick(); }
+setInterval(tick, 100);
+function stop() { const was = S.playing; S.playing = false; clearTimeout(S.timer); document.getElementById("play").textContent = "Play"; if (was && typeof OPS !== "undefined") OPS.sync(); }
+function go(p) { S.pos = Math.max(0, Math.min(lastPos(), p)); if (S.pos === lastPos()) stop(); drawPlayer(); arm(); tick(); }
+function toggle() {
+  if (LAB.busy) return;                                                   // a live incident sets its own pace
+  if (S.playing) { stop(); return; }
+  if (S.pos >= lastPos()) S.pos = 0;
+  S.playing = true; document.getElementById("play").textContent = "Pause"; drawPlayer(); arm(); tick();
+}
+function beliefAt(run, k) {                                               // belief after step k: the one the agent acted on at the next step
+  if (run.pending && run.belief && k >= run.steps.length - 1) return run.belief.map(v => v / D.belief_scale);   // live: the belief just sent by the arm
+  const st = run.steps[Math.min(k + 1, run.steps.length - 1)];
+  return st[3].map(v => v / D.belief_scale);
+}
+function leaders(b) {                                                    // every cause at the top belief: more than one when they are tied
+  const top = Math.max(...b); return b.map((v, i) => v === top ? i : -1).filter(i => i >= 0);
+}
+function thresholdFor(tau, lead) {
+  if (tau === "schedule") return D.model.tau_schedule ? D.model.tau_schedule[lead] : null;
+  return Number(tau);
+}
+function costsAt(x, k) {                                                  // the six terms after step k; at the last step they are the recorded row itself
+  const st = x.run.steps, end = k >= st.length - 1 && !x.run.pending, r = x.row;
+  if (end) return { v: TERMS.map(t => r[t]), total: r.cost_total_s, end };
+  let tests = 0, rep = 0, dmg = 0, esc = 0;
+  for (let i = 0; i <= k; i++) { const kind = KIND[st[i][0]], c = st[i][5]; if (kind === "test") tests += c; else if (kind === "repair" || kind === "verify") rep += c; else if (kind === "rollback") dmg += c; else if (kind === "escalate") esc += c; }
+  const rate = r.t_restore_s > 0 ? r.cost_outage_s / r.t_restore_s : 0;  // users affected times the outage weight, from the recorded row
+  const out = rate * Math.min(st[k][9], r.t_restore_s);
+  return { v: [tests, rep, dmg, null, esc, out], total: tests + rep + dmg + esc + out, end };
+}
+const WHY = { eig: "no remaining test was expected to teach anything useful", k_max: "the test budget was used up", j_max: "too many repairs had failed", no_test: "the agent found no test worth running" };
+function describe(x, i) {                                                 // one step in plain words: [headline, detail nodes]
+  const st = x.run.steps[i], kind = KIND[st[0]], inst = D.instances[x.run.instance], b = st[3].map(v => v / D.belief_scale);
+  const lead = b.indexOf(Math.max(...b));
+  if (kind === "ticket") return ["Ticket: the user on " + inst.ticket_pc + " reports a problem (" + words(st[2]) + ")",
+    [h("div", { text: "The agent starts with no idea: the nine possible causes are equally likely. The ticket is its first clue." }), inst.ticket_output ? h("pre", { text: inst.ticket_output }) : null]];
+  if (kind === "test") {
+    const cmd = (D.model.commands[inst.ticket_pc] || {})[st[1]], sep = D.model.tools[st[1]], more = [];
+    if (sep) more.push(h("div", { text: "What this test tells apart: " + sep + "." }));
+    if (st[7] > 0 || st[4] > 0) more.push(h("div", {}, "Expected information: ", h("b", { text: st[4].toFixed(2) + " bits" }), ", that is ", h("b", { text: st[7].toFixed(2) + " bits per second" }), " of expected cost. ",
+      st[6] ? "Best other test: " + st[6] + " at " + st[8].toFixed(2) + " bits per second" + (st[8] > st[7] + 1e-9 ? " (this agent does not choose by that measure)." : ".") : ""));
+    if (cmd) more.push(h("pre", { text: cmd }));
+    return ["Test: " + st[1] + ", result: " + words(st[2]), more];
+  }
+  if (kind === "repair") {
+    const thr = thresholdFor(x.run.tau, lead);
+    return ["Repair: fix “" + words(st[1]) + "”", [h("div", {}, "The agent is ", h("b", { text: pct(b[lead]) }), " sure of this cause" + (thr !== null ? ", which reaches the threshold of " + pct(thr) : "") + ". It applies the repair and waits for the network to settle.")]];
+  }
+  if (kind === "verify") return st[2] === "pass" ? ["Check: the user's service works again", [h("div", { text: "The same check the user would do now passes." })]]
+    : ["Check: the service still fails", [h("div", { text: "The repair did not fix it. The agent counts this as new evidence and continues." })]];
+  if (kind === "rollback") return ["Estimated clean-up charge", [h("div", { text: "This repair broke something that worked before. The cost model adds an estimated clean-up time; nothing was executed." })]];
+  const lim = D.model.limits;
+  return ["Handed to a human operator", [h("div", { text: "Reason: " + (WHY[x.row.escalation_reason] || x.row.escalation_reason || "not recorded") + ". A fixed handling time" + (lim ? " of " + sec(lim.t_h_s) : "") + " is charged, and the outage keeps counting during it." })]];
+}
+function stepTone(st) {                                                    // colour role of one step, the same as in the network view
+  const kind = KIND[st[0]];
+  if (kind === "ticket") return "red";
+  if (kind === "test") return st[2] === "ok" ? "" : "amber";
+  if (kind === "repair") return "green";
+  if (kind === "verify") return st[2] === "pass" ? "green" : "red";
+  return "amber";
+}
+function drawPanel(x, scale) {
+  const run = x.run, n = run.steps.length, k = Math.min(S.pos, n - 1), end = k === n - 1 && !run.pending, arm = D.arms[x.arm], inst = D.instances[run.instance];
+  const b = beliefAt(run, k), was = k === 0 ? run.steps[0][3].map(v => v / D.belief_scale) : beliefAt(run, k - 1);
+  const tops = leaders(b), lead = tops[0], thr = thresholdFor(run.tau, lead), truth = F.indexOf(inst.fault), c = costsAt(x, k);
+  const head = h("header", {}, h("h2", { text: arm.exploratory ? "Arm " + arm.name : "Arm " + x.arm + ": " + arm.title }),
+    arm.exploratory ? h("span", { class: "chip explore", text: "Exploratory, model " + arm.model }) : null,
+    h("span", { class: "chip", text: x.lab ? "Live on the lab, not a recorded result" : x.live ? "Computed now, seed " + run.seed : "Recorded trace, seed " + run.seed }),
+    end ? h("span", { class: "chip " + (x.row.restored ? "ok" : "no"), text: x.row.restored ? "✓ User's service restored" : "✗ Handed to a human" }) : null,
+    run.consistent ? null : h("span", { class: "chip no", text: "Trace does not match its recorded row" }),
+    h("p", { class: "nt", text: arm.text }));
+  head.querySelector("h2").setAttribute("data-tip", arm.text);
+  const log = h("ol", {});
+  for (let i = 0; i <= k; i++) {
+    const [what, more] = describe(x, i), cost = run.steps[i][5];
+    log.append(h("li", { class: stepTone(run.steps[i]) + (i === k ? " now" : ""), onclick: i === k ? null : () => { stop(); go(i); } }, h("div", { class: "line" }, h("span", { class: "what", text: (i + 1) + ". " + what }), h("span", { class: "cost", text: cost > 0 ? "+" + sec(cost) : "" })), i === k ? h("div", { class: "more nt" }, more) : null));
+  }
+  const outcome = end ? h("div", { class: "outcome " + (x.row.restored ? "ok" : "no") },
+    h("p", { class: "big", text: x.row.restored ? "User's service restored " + sec(x.row.t_restore_s) + " after the fault appeared" : "Not repaired by the agent: handed to a human" }),
+    h("p", {}, "The real cause was ", h("b", { text: words(inst.fault) }), ". ", h("span", { class: "nt", text: D.model.fault_text[truth] || "" })),
+    h("p", { class: "nt", text: x.row.n_tests + " test" + (x.row.n_tests === 1 ? "" : "s") + ", " + x.row.n_repairs + " repair" + (x.row.n_repairs === 1 ? "" : "s") + " (" + x.row.n_wrong_repairs + " aimed at a wrong cause). Total cost " + sec(x.row.cost_total_s) + "." })) : null;
+  const rows = F.map((f, i) => h("div", { class: "brow" + (tops.includes(i) ? " lead" : "") + (end && i === truth ? " truth" : ""), "data-tip": words(f) + "\n" + (D.model.fault_text[i] || "") + "\nBelief now " + (100 * b[i]).toFixed(1) + "%, before this step " + (100 * was[i]).toFixed(1) + "%" },
+    h("span", { class: "name", text: words(f) }),
+    h("span", { class: "bar" }, h("span", { class: "fill", style: "width:" + (100 * b[i]).toFixed(2) + "%" }), h("span", { class: "was", style: "left:calc(" + (100 * was[i]).toFixed(2) + "% - 1px)" }), thr !== null ? h("span", { class: "tau", style: "left:calc(" + (100 * thr).toFixed(2) + "% - 1px)" }) : null),
+    h("span", { class: "pct", text: (100 * b[i]).toFixed(b[i] >= 0.995 || b[i] < 0.0995 ? 1 : 0) + "%" })));
+  const belief = h("div", { class: "belief" }, h("h3", {}, "What the agent believes ", h("small", { text: "after this step" })), rows,
+    h("div", { class: "bkey" }, h("span", {}, h("i", { style: "background:var(--bad)" }), thr !== null ? "repair threshold " + pct(thr) + (run.tau === "schedule" ? " (depends on the cause)" : "") : "repair threshold: cost-dependent"), h("span", {}, h("i", { style: "background:var(--ink-2)" }), "belief before this step")),
+    tops.length > 1 ? h("p", { class: "leadtext nt", text: "No single cause stands out: " + tops.length + " causes are tied at " + pct(b[lead]) + "." })
+      : h("p", { class: "leadtext nt" }, "Most likely now: ", h("b", { text: words(F[lead]) }), " at " + pct(b[lead]) + ". ", b[lead] >= (thr === null ? 2 : thr) && !end ? "Sure enough to repair." : ""));
+  const cols = h("div", { class: "cols" }, TERMS.map((t, i) => h("div", { class: "col", "data-tip": TERM_NAME[t] + ": " + (c.v[i] === null ? "known at the end" : sec(c.v[i])) + "\n" + TERM_HELP[t] },
+    h("span", { class: "v", text: c.v[i] === null ? "at end" : sec(c.v[i]).replace(" s", "") }), h("span", { class: "stem" }, h("div", { style: "height:" + (c.v[i] ? Math.max(1.5, 100 * c.v[i] / scale) : 0).toFixed(1) + "%" })), h("span", { class: "k", text: TERM_NAME[t] }))));
+  const cost = h("div", {}, h("h3", {}, end ? "Final cost " : "Cost so far ", h("small", { text: "in seconds" })), h("div", { class: "total" }, sec(c.total), end ? h("small", { text: x.live ? "  computed now" : "  recorded total" }) : null), cols,
+    h("p", { class: "costnote nt", text: "Six terms on one scale. Outage is the users affected multiplied by the time without service." }), S.shown.length > 1 ? null : minis(x, k, thr));
+  return h("article", { class: "panel" }, head, h("div", { class: "body" }, h("div", { class: "log" }, h("h3", { text: "What happens" }), log, outcome), belief, cost));
+}
+function mini(label, value, ys, k, n, colour, thr, thrText) {              // one small line chart: ys are the values of the steps so far, between 0 and 1
+  const X = i => n > 1 ? 100 * i / (n - 1) : 50, Y = v => 100 - 100 * Math.min(1, Math.max(0, v));
+  const svg = s("svg", { viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" },
+    thr === null || thr === undefined ? null : s("line", { x1: 0, x2: 100, y1: Y(thr), y2: Y(thr), stroke: "var(--red)", "stroke-width": 2, "vector-effect": "non-scaling-stroke" }),
+    s("path", { d: ys.map((v, i) => (i ? "L" : "M") + X(i).toFixed(2) + "," + Y(v).toFixed(2)).join(""), stroke: colour, "stroke-width": 3, fill: "none", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
+  return h("div", { class: "mini" }, h("div", { class: "mk" }, label, value ? h("b", { text: value }) : null),
+    h("div", { class: "plot" }, svg, h("i", { style: "left:" + X(k).toFixed(2) + "%;top:" + Y(ys[k]).toFixed(2) + "%;background:" + colour })),
+    h("div", { class: "mx" }, h("span", { text: "step 1" }), thrText ? h("span", { class: "thr", text: thrText }) : null, h("span", { text: String(n) })));
+}
+function minis(x, k, thr) {                                               // confidence in the leading cause and cost so far, step by step, as in the network view
+  const n = x.run.steps.length, conf = [], cost = [], full = Math.max(1e-9, x.row.cost_total_s);
+  for (let i = 0; i <= k; i++) { conf.push(Math.max(...beliefAt(x.run, i))); cost.push(costsAt(x, i).total / full); }
+  return h("div", { class: "minis" }, mini("Confidence", pct(conf[k]), conf, k, n, "var(--amber)", thr, thr === null ? "" : "repair at " + pct(thr)),
+    mini("Cost, step by step", "", cost, k, n, "var(--c2)", null, ""));
+}
+function drawPlayer() {
+  if (typeof OPS !== "undefined") OPS.sync();                             // the network view follows the same step
+  const box = document.getElementById("panels"), last = lastPos();
+  document.getElementById("notes").replaceChildren(S.note ? h("div", { class: "note", text: S.note }) : "");
+  if (!S.shown.length) { box.replaceChildren(h("div", { class: "note", text: "No trace is embedded for this choice. Rebuild the page with: uv run python -m demo.build" })); return; }
+  const scale = Math.max(1e-9, ...S.shown.flatMap(x => TERMS.map(t => x.row[t] || 0)));
+  box.className = "panels" + (S.shown.length > 1 ? " two" : "");
+  box.replaceChildren(...S.shown.map(x => drawPanel(x, scale)));
+  for (const ol of box.querySelectorAll(".log ol")) ol.scrollTop = ol.scrollHeight;
+  document.getElementById("where").textContent = "Step " + (S.pos + 1) + " of " + (last + 1);
+  const track = document.getElementById("track"), marks = [];
+  for (let i = 0; i <= last; i++) marks.push(h("button", { type: "button", class: i === S.pos ? "now" : i < S.pos ? "done" : "", tabindex: "-1", "aria-label": "Go to step " + (i + 1), "data-tip": "Step " + (i + 1), onclick: () => { stop(); go(i); } }));
+  track.replaceChildren(...marks);
+  document.getElementById("back").disabled = S.pos === 0; document.getElementById("first").disabled = S.pos === 0; document.getElementById("next").disabled = S.pos === last;
+}
+document.getElementById("first").onclick = () => { stop(); go(0); };
+document.getElementById("back").onclick = () => { stop(); go(S.pos - 1); };
+document.getElementById("next").onclick = () => { stop(); go(S.pos + 1); };
+document.getElementById("play").onclick = toggle;
+document.addEventListener("keydown", e => {
+  if (!(document.getElementById("view-player").classList.contains("on") || document.getElementById("view-ops").classList.contains("on")) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "select" || tag === "textarea") return;
+  if (e.key === "ArrowRight") { stop(); go(S.pos + 1); e.preventDefault(); }
+  else if (e.key === "ArrowLeft") { stop(); go(S.pos - 1); e.preventDefault(); }
+  else if (e.key === "Home") { stop(); go(0); e.preventDefault(); }
+  else if (e.key === "End") { stop(); go(lastPos()); e.preventDefault(); }
+  else if (e.key === " " || e.code === "Space") { toggle(); e.preventDefault(); if (tag === "button") e.target.blur(); }
+});
+
+// ---------- charts ----------
+function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; }
+function frame(W, H, m, yMax, yTitle, ticks = 5) {                        // an empty chart: thin grid, y labels, left axis and baseline, the title in capitals with its unit left as written
+  const svg = s("svg", { viewBox: "0 0 " + W + " " + H, role: "img" }), y = v => H - m.b - (H - m.t - m.b) * v / yMax, cut = yTitle.match(/^(.*?)(\s*\([^)]*\))?$/);
+  for (let i = 0; i <= ticks; i++) { const v = yMax * i / ticks; svg.append(s("line", { class: "grid", x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }), s("text", { class: "muted", x: m.l - 10, y: y(v) + 5, "text-anchor": "end", "font-size": 16, text: +v.toFixed(2) })); }
+  svg.append(s("line", { class: "axis", x1: m.l, x2: m.l, y1: m.t - 6, y2: y(0) }), s("line", { class: "axis", x1: m.l, x2: W - m.r, y1: y(0), y2: y(0) }),
+    s("text", { class: "cap", x: 4, y: m.t - 18, "text-anchor": "start", "font-size": 16 }, s("tspan", { text: cut[1] }), cut[2] ? s("tspan", { class: "unit", text: cut[2] }) : null));
+  return { svg, y };
+}
+function column(x, w, y0, y1, colour, solid) { return s("rect", { x, y: y1, width: w, height: Math.max(0, y0 - y1), fill: colour, "fill-opacity": solid ? 0.92 : 0.3, stroke: colour, "stroke-width": 2 }); }
+function whisker(x, yLo, yHi, colour, round) {                            // an interval: flat caps, or round ends for the second kind so that the two differ by shape too
+  return s("g", {}, s("path", { d: `M${x},${yLo}V${yHi}` + (round ? "" : `M${x - 8},${yLo}H${x + 8}M${x - 8},${yHi}H${x + 8}`), stroke: colour, "stroke-width": 3, fill: "none" }), round ? [yLo, yHi].map(v => s("circle", { cx: x, cy: v, r: 5.5, fill: colour })) : null);
+}
+function mark(i, x, y, r, attrs) {                                        // one point of a series: circle, square or triangle by series, so the series differ by shape too
+  const k = i % 3; return k === 0 ? s("circle", { cx: x, cy: y, r, ...attrs }) : k === 1 ? s("rect", { x: x - r * 0.9, y: y - r * 0.9, width: r * 1.8, height: r * 1.8, ...attrs }) : s("path", { d: `M${x},${y - r * 1.2}L${x + r * 1.15},${y + r * 0.85}H${x - r * 1.15}Z`, ...attrs });
+}
+function wrapLabel(text, x, y, max, size) {                               // a label on up to four short lines
+  const out = [], parts = text.split(" "); let line = "";
+  for (const p of parts) { if ((line + " " + p).trim().length > max && line) { out.push(line); line = p; } else line = (line + " " + p).trim(); }
+  out.push(line);
+  return s("text", { x, y, "text-anchor": "middle", "font-size": size }, out.slice(0, 4).map((t, i) => s("tspan", { x, dy: i ? size + 3 : 0, text: t })));
+}
+
+// ---------- the Results view: a dashboard of charts; the tables and the long captions are notes ----------
+const R = D.results;
+function block(title, o, ...kids) {                                       // one panel: title, an optional tag, one short caption, the long caption as a note
+  return h("section", { class: "block" + (o.wide ? " wide" : "") }, h("h2", {}, title, o.tag ? h("span", { class: "chip explore", text: o.tag }) : null),
+    o.cap ? h("p", { class: "cap1" + (o.note ? " gl" : "") }, o.cap) : null, o.note ? h("p", { class: "sub nt" }, o.note) : null, kids);
+}
+const signed = (v, d = 1) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
+function kpis() {                                                         // the read-outs on top: only values of the data block, formatted
+  const tau = String(R.tau), by = Object.fromEntries((R.arm_summary || []).filter(a => a.tau === tau).map(a => [a.arm, a]));
+  const cmp = ((R.hypotheses || {}).H0 || {}).comparisons || (R.planned_comparisons || []).slice(0, 2), lead = cmp.length ? cmp[0].arm_x : "E", others = cmp.map(c => c.arm_y).filter(a => by[a]);
+  const k = (label, value, detail, tipText, cls) => h("div", { class: "kpi" + (cls ? " " + cls : ""), "data-tip": tipText || null }, h("span", { class: "k", text: label }), h("span", { class: "v", text: value }), h("span", { class: "d", text: detail }));
+  const out = [];
+  if (by[lead]) out.push(k("Mean cost, arm " + lead, n1(by[lead].cost_mean) + " s", others.map(a => a + " " + n1(by[a].cost_mean) + " s").concat("threshold " + tau).join(" · "), "Arm " + armLabel(lead) + "\nMean cost of one incident over " + by[lead].n + " replays"));
+  for (const c of cmp) out.push(k(c.name + ": cost", signed(c.mean_diff) + " s", "registered 95% interval " + interval(c.lo, c.hi), "Mean difference in cost, " + c.arm_x + " minus " + c.arm_y + ", over " + c.n_pairs + " paired replays.\nNegative: " + c.arm_x + " is cheaper.", c.hi < 0 ? "good" : ""));
+  if (by[lead]) out.push(k("Wrong repairs per 100", n1(by[lead].wrong_per_100_repairs), ["arm " + lead].concat(others.map(a => a + " " + n1(by[a].wrong_per_100_repairs))).join(" · "), "Repairs aimed at a wrong cause, per 100 repairs, at threshold " + tau));
+  out.push(k("Replay incidents", D.counts.replay_incidents.toLocaleString("en-GB"), D.counts.scoring_instances + " recorded instances", "Rows of results/incidents_replay.csv"));
+  out.push(k("Live incidents", String(D.counts.live_incidents), "on the emulated network", "Rows of results/incidents_live.csv"));
+  return h("div", { class: "kpis wide" }, out);
+}
+function costByArm() {
+  const tau = String(R.tau), reg = (R.arm_summary || []).filter(a => a.tau === tau && MAIN.includes(a.arm)), clu = {};
+  for (const a of ((R.clustered || {}).arm_summary || [])) if (a.tau === tau) clu[a.arm] = a;
+  const order = ARM_ORDER.filter(a => reg.some(r => r.arm === a)), by = Object.fromEntries(reg.map(r => [r.arm, r]));
+  if (!order.length) return null;
+  const top = niceMax(Math.max(...order.map(a => Math.max(by[a].cost_hi, clu[a] ? clu[a].hi : 0))) * 1.02);
+  const W = 760, H = 370, m = { l: 62, r: 12, t: 44, b: 40 }, { svg, y } = frame(W, H, m, top, "Mean cost per incident (s)"), step = (W - m.l - m.r) / order.length, bw = Math.min(96, step * 0.5);
+  order.forEach((a, i) => {
+    const r = by[a], c = clu[a], cx = m.l + step * (i + 0.5);
+    const g = s("g", { "data-tip": "Arm " + armLabel(a) + "\nMean cost " + n1(r.cost_mean) + " s over " + r.n + " replays\nRegistered interval " + interval(r.cost_lo, r.cost_hi) + (c ? "\nInstance-clustered interval " + interval(c.lo, c.hi) + " (" + c.n_instances + " instances)" : "") },
+      s("rect", { x: cx - step / 2, y: m.t, width: step, height: H - m.t - m.b, fill: "transparent" }), column(cx - bw / 2, bw, y(0), y(r.cost_mean), "var(--s1)"),
+      whisker(cx - 16, y(r.cost_lo), y(r.cost_hi), "var(--ink)"), c ? whisker(cx + 16, y(c.lo), y(c.hi), "var(--s2)", true) : null);
+    svg.append(g, s("text", { x: cx, y: H - m.b + 28, "text-anchor": "middle", "font-size": 20, "font-weight": 700, style: "fill:var(--c)", text: a }), s("text", { x: cx, y: y(Math.max(r.cost_hi, c ? c.hi : 0)) - 14, "text-anchor": "middle", "font-size": 20, "font-weight": 700, text: n1(r.cost_mean) + " s" }));
+  });
+  const legend = h("div", { class: "legend" }, h("span", {}, h("i", { style: "color:var(--s1)" }), "Mean cost"), h("span", {}, h("i", { class: "whisk", style: "color:var(--ink)" }), "Registered 95% interval (bootstrap over replays)"),
+    Object.keys(clu).length ? h("span", {}, h("i", { class: "whisk round", style: "color:var(--s2)" }), "Instance-clustered 95% interval (added later, exploratory)") : null);
+  const table = h("table", {}, h("thead", {}, h("tr", {}, ["Arm", "Replays", "Mean (s)", "Registered", "Clustered", "Wrong per 100 repairs", "To a human"].map((t, i) => h("th", { class: i ? "num" : "", text: t })))),
+    h("tbody", {}, order.map(a => h("tr", {}, h("td", { text: a, "data-tip": armLabel(a) + "\n" + D.arms[a].text }), h("td", { class: "num", text: by[a].n }), h("td", { class: "num", text: n1(by[a].cost_mean) }), h("td", { class: "num", text: interval(by[a].cost_lo, by[a].cost_hi) }),
+      h("td", { class: "num", text: clu[a] ? interval(clu[a].lo, clu[a].hi) : "n/a" }), h("td", { class: "num", text: n1(by[a].wrong_per_100_repairs) }), h("td", { class: "num", text: pct(by[a].escalation_rate) })))));
+  return block("Cost by arm at threshold " + tau, { cap: "Mean cost of one incident. Lower is better.", note: "Mean cost of one incident for each registered arm, lower is better. Two intervals are shown for every arm. " + ((R.clustered || {}).label ? "Instance-clustered: " + R.clustered.label + "." : "") },
+    legend, svg, h("div", { class: "tablewrap nt" }, table));
+}
+function forest() {                                                       // the planned comparisons: the mean difference and its two intervals around a zero line, one row each
+  const cmp = (R.planned_comparisons || []), ccmp = Object.fromEntries((((R.clustered || {}).planned_comparisons) || []).map(c => [c.name, c]));
+  if (!cmp.length) return null;
+  const ends = c => [c.lo, c.hi, c.mean_diff].concat(ccmp[c.name] ? [ccmp[c.name].lo, ccmp[c.name].hi] : []), span = c => Math.max(...ends(c).map(Math.abs));
+  const sorted = cmp.map(span).sort((a, b) => a - b), mid = sorted[Math.floor((sorted.length - 1) / 2)];
+  const groups = [cmp.filter(c => span(c) <= 4 * mid), cmp.filter(c => span(c) > 4 * mid)].filter(g => g.length);   // a drawing choice: a comparison far wider than the typical one gets its own scale, said on the chart, so the others stay readable
+  const W = 760, m = { l: 136, r: 150, t: 40 }, rowH = 64, axisH = 40, gap = 22, H = m.t + groups.reduce((a, g) => a + g.length * rowH + axisH, 0) + (groups.length - 1) * gap;
+  const svg = s("svg", { viewBox: "0 0 " + W + " " + H, role: "img" });
+  let top = m.t;
+  groups.forEach((g, gi) => {
+    const all = g.flatMap(ends), lo = -niceMax(Math.max(-Math.min(...all), 1e-9) * 1.02), hi = Math.max(-lo * 0.1, Math.max(...all) > 0 ? niceMax(Math.max(...all) * 1.02) : 0);
+    const x = v => m.l + (W - m.l - m.r) * (v - lo) / (hi - lo), bottom = top + g.length * rowH;
+    for (let i = 0; i <= 4; i++) { const v = lo * (1 - i / 4); svg.append(s("line", { class: "grid", x1: x(v), x2: x(v), y1: top, y2: bottom }), s("text", { class: "muted", x: x(v), y: bottom + 24, "text-anchor": "middle", "font-size": 16, text: (+v.toFixed(2)) + (i === 4 ? "" : " s") })); }
+    svg.append(s("line", { class: "axis", x1: m.l, x2: W - m.r, y1: bottom, y2: bottom }), s("line", { x1: x(0), x2: x(0), y1: top - 8, y2: bottom, stroke: "var(--ink)", "stroke-width": 2.5 }));
+    if (gi === 0) svg.append(s("text", { class: "cap", x: x(0) - 12, y: top - 16, "text-anchor": "end", "font-size": 16, text: "◀ first arm cheaper" }), s("text", { class: "muted", x: x(0), y: top - 16, "text-anchor": "middle", "font-size": 16, text: "0" }));
+    if (gi > 0) svg.append(s("text", { class: "muted", x: W - m.r + 14, y: bottom + 24, "font-size": 16, text: "wider scale" }));
+    g.forEach((c, i) => {
+      const k = ccmp[c.name], yc = top + rowH * (i + 0.5), below = c.hi < 0 && (!k || k.hi < 0);
+      svg.append(s("g", { "data-tip": c.name + "\nMean difference " + n1(c.mean_diff) + " s\nRegistered interval " + interval(c.lo, c.hi) + (k ? "\nInstance-clustered interval " + interval(k.lo, k.hi) + (k.n_favour_x !== undefined ? "\nInstances: " + c.arm_x + " cheaper on " + k.n_favour_x + ", " + c.arm_y + " cheaper on " + k.n_favour_y + ", tied on " + k.n_ties : "") : "") },
+        s("rect", { x: 0, y: yc - rowH / 2, width: W, height: rowH, fill: "transparent" }),
+        s("text", { x: m.l - 16, y: yc + 7, "text-anchor": "end", "font-size": 20, "font-weight": 700, style: "fill:var(--c)", text: c.name }),
+        s("path", { d: `M${x(c.lo)},${yc - 13}H${x(c.hi)}M${x(c.lo)},${yc - 21}v16M${x(c.hi)},${yc - 21}v16`, stroke: "var(--ink)", "stroke-width": 3, fill: "none" }),
+        k ? [s("path", { d: `M${x(k.lo)},${yc + 15}H${x(k.hi)}`, stroke: "var(--s2)", "stroke-width": 3, fill: "none" }), [k.lo, k.hi].map(v => s("circle", { cx: x(v), cy: yc + 15, r: 5.5, fill: "var(--s2)" }))] : null,
+        s("path", { d: `M${x(c.mean_diff)},${yc - 8}l7,9l-7,9l-7,-9Z`, fill: "var(--s1)", stroke: "#041521", "stroke-width": 1.5 }),
+        s("text", { x: W - m.r + 14, y: yc - 2, "font-size": 20, "font-weight": 700, text: signed(c.mean_diff) + " s" }),
+        s("text", { x: W - m.r + 14, y: yc + 20, "font-size": 16, "font-weight": 700, style: "fill:var(" + (below ? "--green" : "--amber") + ")", text: below ? "✓ below 0" : "~ reaches 0" })));
+    });
+    top = bottom + axisH + gap;
+  });
+  const legend = h("div", { class: "legend" }, h("span", {}, s("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, s("path", { d: "M12,3l7,9l-7,9l-7,-9Z", fill: "var(--s1)" })), "Mean difference"), h("span", {}, h("i", { class: "whisk", style: "color:var(--ink)" }), "Registered 95% interval (bootstrap over paired replays)"),
+    Object.keys(ccmp).length ? h("span", {}, h("i", { class: "whisk round", style: "color:var(--s2)" }), "Instance-clustered 95% interval (added later, exploratory)") : null);
+  const p = v => v === null || v === undefined ? "n/a" : v < 0.001 ? "<0.001" : v.toFixed(3);
+  const cmpTable = h("div", { class: "tablewrap nt" }, h("table", {}, h("thead", {}, h("tr", {}, ["Planned comparison", "Mean difference (s)", "Registered interval", "Instance-clustered interval", "Holm p (clustered)", "Instances: first arm cheaper / second cheaper / tied"].map((t, i) => h("th", { class: i ? "num" : "", text: t })))),
+    h("tbody", {}, cmp.map(c => { const k = ccmp[c.name]; return h("tr", {}, h("td", { text: c.name }), h("td", { class: "num", text: n1(c.mean_diff) }), h("td", { class: "num", text: interval(c.lo, c.hi) }),
+      h("td", { class: "num", text: k ? interval(k.lo, k.hi) : "n/a" }), h("td", { class: "num", text: k ? p(k.p_holm) : "n/a" }), h("td", { class: "num", text: k && k.n_favour_x !== undefined ? k.n_favour_x + " / " + k.n_favour_y + " / " + k.n_ties : "n/a" })); }))));
+  return block("Planned comparisons at threshold " + R.tau, { cap: "Difference in mean cost. ✓ = both intervals are below 0." }, legend, svg, cmpTable,
+    h("p", { class: "sub nt", style: "margin:0.5rem 0 0", text: "A negative difference means the first arm is cheaper. Registered: bootstrap over paired replays. Instance-clustered: all replays of one recorded instance are resampled together. Tied: the two arms took the same decisions on that instance, so their costs are equal." }));
+}
+function modelArms() {                                                    // the exploratory model arms next to the arm they are compared with: another scale, so another chart
+  const tau = String(R.tau), sum = (R.arm_summary || []).filter(a => a.tau === tau), extra = sum.filter(a => !MAIN.includes(a.arm));
+  if (!extra.length) return null;
+  const ref = sum.find(a => a.arm === (((R.extra_comparisons || [])[0] || {}).arm_x || "E")), rows = (ref ? [ref] : []).concat(extra);
+  const top = niceMax(Math.max(...rows.map(r => r.cost_hi)) * 1.02), W = 760, H = 400, m = { l: 74, r: 12, t: 44, b: 66 }, { svg, y } = frame(W, H, m, top, "Mean cost per incident (s)"), step = (W - m.l - m.r) / rows.length, bw = Math.min(96, step * 0.5);
+  rows.forEach((r, i) => {
+    const cx = m.l + step * (i + 0.5);
+    svg.append(s("g", { "data-tip": "Arm " + r.arm + "\nMean cost " + n1(r.cost_mean) + " s over " + r.n + " replays\nInterval (bootstrap over replays) " + interval(r.cost_lo, r.cost_hi) + "\nService restored " + pct(r.restored_rate) + ", handed to a human " + pct(r.escalation_rate) },
+      s("rect", { x: cx - step / 2, y: m.t, width: step, height: H - m.t - m.b, fill: "transparent" }), column(cx - bw / 2, bw, y(0), y(r.cost_mean), "var(--s1)"), whisker(cx, y(r.cost_lo), y(r.cost_hi), "var(--ink)")),
+      s("text", { x: cx, y: y(r.cost_hi) - 14, "text-anchor": "middle", "font-size": 20, "font-weight": 700, text: n1(r.cost_mean) + " s" }),
+      s("text", { x: cx, y: H - m.b + 28, "text-anchor": "middle", "font-size": 20, "font-weight": 700, style: "fill:var(--c)", text: r.arm }),
+      s("text", { class: "muted", x: cx, y: H - m.b + 52, "text-anchor": "middle", "font-size": 16, text: "restored " + pct(r.restored_rate) }));
+  });
+  const legend = h("div", { class: "legend" }, h("span", {}, h("i", { style: "color:var(--s1)" }), "Mean cost"), h("span", {}, h("i", { class: "whisk", style: "color:var(--ink)" }), "95% interval (bootstrap over replays)"));
+  const extraTable = h("div", { class: "nt" }, h("p", { class: "sub", style: "margin-top:0.9rem" }, h("span", { class: "chip explore", text: "Exploratory" }), " Model arms at the same threshold. They are not part of the registered comparison and are not drawn above because their scale is different."),
+    h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Arm", "Replays", "Mean cost (s)", "Interval (bootstrap over replays)", "Handed to a human", "Service restored"].map((t, i) => h("th", { class: i ? "num" : "", text: t })))),
+      h("tbody", {}, extra.map(a => h("tr", {}, h("td", { text: a.arm }), h("td", { class: "num", text: a.n }), h("td", { class: "num", text: n1(a.cost_mean) }), h("td", { class: "num", text: interval(a.cost_lo, a.cost_hi) }), h("td", { class: "num", text: pct(a.escalation_rate) }), h("td", { class: "num", text: pct(a.restored_rate) })))))));
+  return block("Model arms at threshold " + tau, { tag: "Exploratory", cap: "Language-model arms" + (ref ? " next to arm " + ref.arm : "") + ". Not part of the registered comparison." }, legend, svg, extraTable);
+}
+function verdictNode(text) {
+  const t = String(text || ""), cls = t.startsWith("supported") ? "yes" : t.startsWith("not supported") ? "no" : "none", mark = cls === "yes" ? "✓" : cls === "no" ? "✗" : "–";
+  return h("span", { class: "verdict " + cls }, h("span", { text: mark }), h("span", { text: t }));
+}
+function hypothesisNumber(v) {                                            // the number behind one verdict, read from its block of summary.json: [big lines, small line]
+  const f2 = x => Number(x).toFixed(2);
+  if (v.comparisons && v.comparisons.length) return [v.comparisons.map(c => c.name + " " + signed(c.mean_diff) + " s"), "mean difference in cost"];
+  if (v.rows) { const odd = v.rows.filter(r => MAIN.includes(r.arm) && r.status !== "keeps" && r.rate !== null && r.rate !== undefined), r = odd.find(q => q.tau === String(R.tau)) || odd[0];
+    if (r) return [[pct(r.rate)], "wrong repairs of " + r.arm + " at threshold " + r.tau + ", promise " + pct(r.promise) + ": " + r.status]; }
+  if (v.arms) { const a = v.arms.find(q => q.mean_diff !== null && q.mean_diff !== undefined); if (a) return [[signed(a.mean_diff, 2) + " s"], a.arm + " [" + f2(a.lo) + ", " + f2(a.hi) + "]: " + a.verdict]; }
+  if (v.rho !== undefined && v.rho !== null) return [["ρ " + signed(v.rho, 2)], "[" + f2(v.lo) + ", " + f2(v.hi) + "] over " + v.n_points + " points"];
+  return [[], v.reason || ""];
+}
+function hypotheses() {
+  const words_ = Object.fromEntries((R.hypothesis_table || []).map(r => [r.hypothesis, r])), ids = Object.keys(R.hypotheses || {}).sort();
+  if (!ids.length) return null;
+  const card = (id, v, statement, tag, extra) => { const [big, small] = hypothesisNumber(v), t = String(v.verdict || ""), cls = t.startsWith("supported") ? "yes" : t.startsWith("not supported") ? "no" : "";
+    return h("div", { class: "hyp " + cls, "data-tip": (statement || "") + (words_[id] && !tag ? "\nRule: " + words_[id].rule + "\nEvidence: " + words_[id].evidence : "") }, h("div", { class: "id" }, id, tag ? h("span", { class: "chip explore", text: tag }) : null), verdictNode(v.verdict),
+      big.map(line => h("div", { class: "n" + (big.length > 1 ? " two" : ""), text: line })), small || extra ? h("div", { class: "d", text: [small, extra].filter(Boolean).join(". ") }) : null, statement ? h("div", { class: "st", text: statement }) : null); };
+  const cards = h("div", { class: "hyps" }, ids.map(id => card(id, R.hypotheses[id], (words_[id] || {}).statement)),
+    R.h3_exploratory ? card("H3", R.h3_exploratory, "The same correlation with the model arms added", "Exploratory", "Does not replace the registered verdict") : null);
+  const table = h("table", {}, h("thead", {}, h("tr", {}, ["", "Hypothesis", "Decision rule", "Verdict", "Evidence"].map(t => h("th", { text: t })))),
+    h("tbody", {}, ids.map(id => { const w = words_[id] || {}, v = R.hypotheses[id]; return h("tr", {}, h("td", {}, h("b", { text: id })), h("td", { text: w.statement || "" }), h("td", { text: w.rule || "" }), h("td", {}, verdictNode(v.verdict)), h("td", { text: w.evidence || v.reason || "" })); })));
+  const notes = [];
+  if (R.hypotheses.H3 && R.hypotheses.H3.dependence_note) notes.push(h("li", { text: "H3: " + R.hypotheses.H3.dependence_note }));
+  if (R.hypotheses.H4 && R.hypotheses.H4.reason) notes.push(h("li", { text: "H4: " + R.hypotheses.H4.reason + "." }));
+  if (R.h3_exploratory) notes.push(h("li", {}, h("span", { class: "chip explore", text: "Exploratory" }), " The same H3 correlation with the model arms added (" + R.h3_exploratory.n_points + " points): rho " + Number(R.h3_exploratory.rho).toFixed(2) + " [" + Number(R.h3_exploratory.lo).toFixed(2) + ", " + Number(R.h3_exploratory.hi).toFixed(2) + "], “" + R.h3_exploratory.verdict + "”. It does not replace the registered verdict above."));
+  return block("Hypothesis verdicts", { wide: true, note: "Verdicts are copied from results/analysis/summary.json." + (R.hypotheses.H4 && String(R.hypotheses.H4.verdict || "").startsWith("not run") ? " H4 was not run." : "") },
+    cards, h("div", { class: "tablewrap nt" }, table), notes.length ? h("ul", { class: "plainlist nt", style: "margin-top:0.7rem" }, notes) : null);
+}
+function safetyVsCost() {
+  const fixed = TAU_ORDER.filter(t => t !== "schedule"), rows = (R.arm_summary || []).filter(a => MAIN.includes(a.arm) && fixed.includes(a.tau)), arms = ARM_ORDER.filter(a => rows.some(r => r.arm === a));
+  if (!rows.length) return null;
+  const xMax = niceMax(Math.max(...rows.map(r => r.wrong_per_100_repairs), 1e-9) * 1.05), yMax = niceMax(Math.max(...rows.map(r => r.cost_mean)) * 1.05);
+  const W = 760, H = 440, m = { l: 62, r: 24, t: 44, b: 60 }, { svg, y } = frame(W, H, m, yMax, "Mean cost per incident (s)"), x = v => m.l + (W - m.l - m.r) * v / xMax;
+  for (let i = 0; i <= 5; i++) { const v = xMax * i / 5; svg.append(i ? s("line", { class: "grid", x1: x(v), x2: x(v), y1: m.t, y2: H - m.b }) : null, s("text", { class: "muted", x: x(v), y: H - m.b + 22, "text-anchor": "middle", "font-size": 16, text: +v.toFixed(2) })); }
+  svg.append(s("text", { class: "cap", x: (m.l + W - m.r) / 2, y: H - 10, "text-anchor": "middle", "font-size": 16, text: "Wrong repairs per 100 repairs" }));
+  const taken = rows.map(r => [x(r.wrong_per_100_repairs) - 10, y(r.cost_mean) - 10, x(r.wrong_per_100_repairs) + 10, y(r.cost_mean) + 10]), names = [];   // boxes a label must not cover: every point, then every label placed
+  arms.forEach(a => {
+    const colour = "var(" + SERIES[ARM_ORDER.indexOf(a) % SERIES.length] + ")", pts = fixed.map(t => rows.find(r => r.arm === a && r.tau === t)).filter(Boolean);
+    svg.append(s("path", { d: pts.map((p, i) => (i ? "L" : "M") + x(p.wrong_per_100_repairs).toFixed(1) + "," + y(p.cost_mean).toFixed(1)).join(""), stroke: colour, "stroke-width": 3, fill: "none", "stroke-linejoin": "round" }));
+    pts.forEach((p, i) => svg.append(mark(ARM_ORDER.indexOf(a), x(p.wrong_per_100_repairs), y(p.cost_mean), i === pts.length - 1 ? 10 : 6, { fill: colour, stroke: "#041521", "stroke-width": 2, "data-tip": "Arm " + armLabel(a) + ", threshold " + p.tau + "\nWrong repairs per 100: " + n1(p.wrong_per_100_repairs) + "\nMean cost: " + n1(p.cost_mean) + " s" })));
+    const end = pts[pts.length - 1], w = a.length * 12 + 6, px = end ? x(end.wrong_per_100_repairs) : 0, py = end ? y(end.cost_mean) : 0;
+    const spots = [[-14 - w, -30], [14, -30], [14, 10], [-14 - w, 10], [-w / 2, -36], [-w / 2, 16], [-14 - w, -54], [14, -54], [14, 34], [-14 - w, 34], [-w / 2, -60], [-w / 2, 40], [40, -80], [-40 - w, -80], [40, 60], [-40 - w, 60]].map(([dx, dy]) => [px + dx, py + dy, px + dx + w, py + dy + 22]);
+    const free = spots.find(b => b[0] > m.l + 4 && b[2] < W - m.r && b[1] > m.t && b[3] < H - m.b && !taken.some(q => b[0] < q[2] && q[0] < b[2] && b[1] < q[3] && q[1] < b[3])) || spots[0];
+    if (end) { taken.push(free); names.push(s("text", { x: free[0] + 3, y: free[3] - 4, "font-size": 20, "font-weight": 700, style: "fill:" + colour, text: a })); }
+  });
+  svg.append(...names);
+  const legend = h("div", { class: "legend" }, arms.map(a => h("span", { "data-tip": armLabel(a) + "\n" + D.arms[a].text }, s("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, mark(ARM_ORDER.indexOf(a), 12, 12, 8, { fill: "var(" + SERIES[ARM_ORDER.indexOf(a) % SERIES.length] + ")" })), h("span", { class: "gl", text: a }), h("span", { class: "nt", text: armLabel(a) }))));
+  const used = fixed.filter(t => rows.some(r => r.tau === t));
+  const table = h("table", {}, h("thead", {}, h("tr", {}, h("th", { text: "Arm" }), used.map(t => h("th", { class: "num", text: "τ " + t })))),
+    h("tbody", {}, arms.map(a => h("tr", {}, h("td", { text: a }), used.map(t => { const r = rows.find(q => q.arm === a && q.tau === t); return h("td", { class: "num", text: r ? n1(r.wrong_per_100_repairs) + " / " + n1(r.cost_mean) + " s" : "n/a" }); })))));
+  return block("Safety against cost", { cap: "One point per repair threshold, the large one is the strictest. Down and left is better.", note: "One line per arm, one point per repair threshold. Each line runs from the loosest threshold to the strictest one, marked by the larger point. Down and to the left is better: cheaper and fewer repairs aimed at a wrong cause." },
+    legend, svg, h("div", { class: "nt" }, h("p", { class: "sub", style: "margin-bottom:0", text: "Wrong repairs per 100 repairs / mean cost" }), h("div", { class: "tablewrap" }, table)));
+}
+const STATUS = { keeps: ["✓", "--green"], unclear: ["~", "--amber"], breaks: ["✗", "--bad-ink"] };
+function promise() {                                                      // H1: the share of wrong repairs of each registered arm against what the threshold promises
+  const tau = String(R.tau), all = ((((R.hypotheses || {}).H1 || {}).rows) || []).filter(r => r.tau === tau), rows = ARM_ORDER.map(a => all.find(r => r.arm === a)).filter(r => r && r.rate !== null && r.rate !== undefined);
+  if (!rows.length) return null;
+  const prom = rows[0].promise, top = niceMax(100 * Math.max(prom, ...rows.map(r => r.hi)) * 1.05);
+  const W = 760, H = 410, m = { l: 62, r: 12, t: 44, b: 70 }, { svg, y } = frame(W, H, m, top, "Wrong repairs (% of repairs)"), step = (W - m.l - m.r) / rows.length, bw = Math.min(72, step * 0.5);
+  rows.forEach((r, i) => {
+    const cx = m.l + step * (i + 0.5), st = STATUS[r.status] || ["–", "--ink-2"];
+    svg.append(s("g", { "data-tip": "Arm " + armLabel(r.arm) + ", threshold " + r.tau + "\n" + r.n_wrong + " wrong repairs of " + r.n_repairs + ": " + pct(r.rate) + " " + "[" + pct(r.lo) + ", " + pct(r.hi) + "]\nPromise: at most " + pct(r.promise) + "\nStatus: " + r.status },
+      s("rect", { x: cx - step / 2, y: m.t, width: step, height: H - m.t - m.b, fill: "transparent" }), column(cx - bw / 2, bw, y(0), y(100 * r.rate), "var(--s1)"), whisker(cx, y(100 * r.lo), y(100 * r.hi), "var(--ink)")),
+      s("text", { x: cx, y: H - m.b + 28, "text-anchor": "middle", "font-size": 20, "font-weight": 700, style: "fill:var(--c)", text: r.arm }),
+      s("text", { x: cx, y: H - m.b + 54, "text-anchor": "middle", "font-size": 17, "font-weight": 700, style: "fill:var(" + st[1] + ")", text: st[0] + " " + r.status }));
+  });
+  svg.append(s("line", { x1: m.l, x2: W - m.r, y1: y(100 * prom), y2: y(100 * prom), stroke: "var(--red)", "stroke-width": 3 }));
+  rows.forEach((r, i) => { const cx = m.l + step * (i + 0.5), ly = y(100 * r.hi) - 12, near = Math.abs(ly - 8 - y(100 * prom)) < 14;   // a value label never sits on the promise line
+    svg.append(s("text", { x: cx, y: near ? y(100 * prom) - 12 : ly, "text-anchor": "middle", "font-size": 18, "font-weight": 700, text: pct(r.rate) })); });
+  const others = all.filter(r => !MAIN.includes(r.arm));
+  const legend = h("div", { class: "legend" }, h("span", {}, h("i", { style: "color:var(--s1)" }), "Share of repairs aimed at a wrong cause"), h("span", {}, h("i", { class: "whisk", style: "color:var(--ink)" }), "95% interval"),
+    h("span", {}, h("i", { style: "color:var(--red);height:3px;border:0;background:currentColor;width:1.4rem" }), "Promise: at most " + pct(prom) + " at threshold " + tau));
+  return block("Wrong repairs against the promise", { cap: "A threshold of " + tau + " promises at most " + pct(prom) + " wrong repairs. Under each arm: does it keep it." }, legend, svg,
+    others.length ? h("p", { class: "cap1" }, h("span", { class: "chip explore", text: "Exploratory" }), others.map(r => r.arm + ": " + (r.rate === null || r.rate === undefined ? r.status : pct(r.rate) + ", " + r.status)).join(" · ")) : null);
+}
+function calibration() {                                                  // stated confidence against observed accuracy of the repair decisions, one pair of marks per arm
+  const rel = R.reliability || [], cal = R.calibration || {}, names = [...new Set(rel.map(r => r.arm))];
+  if (!names.length || names.some(a => rel.filter(r => r.arm === a).length !== 1)) return null;   // drawn only when every arm's decisions fall into one confidence bin, as recorded
+  const reg = ARM_ORDER.filter(a => names.includes(a) && MAIN.includes(a)), extra = names.filter(a => !MAIN.includes(a)).sort(), order = reg.concat(extra), by = Object.fromEntries(rel.map(r => [r.arm, r]));
+  const W = 760, H = 450, m = { l: 62, r: 12, t: 72, b: 70 }, { svg, y } = frame(W, H, m, 100, "", 5), step = (W - m.l - m.r) / order.length;
+  if (extra.length && reg.length) { const sx = m.l + step * reg.length; svg.append(s("line", { x1: sx, x2: sx, y1: m.t - 62, y2: H - 8, stroke: "var(--amber)", "stroke-width": 2 }), s("text", { x: sx + step * extra.length / 2, y: m.t - 46, "text-anchor": "middle", "font-size": 16, "font-weight": 700, style: "fill:var(--warn-ink);letter-spacing:0.08em", text: "EXPLORATORY" })); }
+  svg.append(s("text", { class: "muted", x: m.l - 10, y: H - m.b + 54, "text-anchor": "end", "font-size": 16, text: "ECE" }), s("text", { class: "muted", x: m.l - 10, y: m.t - 14, "text-anchor": "end", "font-size": 16, text: "%" }));
+  order.forEach((a, i) => {
+    const r = by[a], cx = m.l + step * (i + 0.5), yc = y(100 * r.mean_conf), ya = y(100 * r.accuracy), confTop = yc <= ya;
+    svg.append(s("g", { "data-tip": "Arm " + a + ", " + r.n + " repair decisions at threshold " + R.tau + "\nStated confidence (mean): " + pct(r.mean_conf) + "\nRepairs aimed at the real cause: " + pct(r.accuracy) + (cal[a] ? "\nCalibration error (ECE): " + Number(cal[a].ece).toFixed(3) : "") },
+      s("rect", { x: cx - step / 2, y: m.t, width: step, height: H - m.t - m.b, fill: "transparent" }), s("line", { x1: cx, x2: cx, y1: yc, y2: ya, stroke: "var(--ink)", "stroke-width": 4 }),
+      s("rect", { x: cx - 9, y: ya - 9, width: 18, height: 18, fill: "var(--s2)", stroke: "#041521", "stroke-width": 2 }), s("circle", { cx, cy: yc, r: 9, fill: "#041521", stroke: "var(--s1)", "stroke-width": 4 })),
+      s("text", { x: cx, y: (confTop ? yc : ya) - 16, "text-anchor": "middle", "font-size": 17, "font-weight": 700, style: "fill:var(" + (confTop ? "--s1" : "--s2") + ")", text: pct(confTop ? r.mean_conf : r.accuracy) }),
+      s("text", { x: cx, y: (confTop ? ya : yc) + 30, "text-anchor": "middle", "font-size": 17, "font-weight": 700, style: "fill:var(" + (confTop ? "--s2" : "--s1") + ")", text: pct(confTop ? r.accuracy : r.mean_conf) }),
+      s("text", { x: cx, y: H - m.b + 28, "text-anchor": "middle", "font-size": a.length > 6 ? 16 : 19, "font-weight": 700, style: "fill:var(--c)", text: a }),
+      cal[a] ? s("text", { class: "muted", x: cx, y: H - m.b + 54, "text-anchor": "middle", "font-size": 16, text: Number(cal[a].ece).toFixed(3) }) : null);
+  });
+  const legend = h("div", { class: "legend" }, h("span", {}, s("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, s("circle", { cx: 12, cy: 12, r: 7, fill: "none", stroke: "var(--s1)", "stroke-width": 4 })), "Stated confidence at the repair (mean)"),
+    h("span", {}, h("i", { class: "solid", style: "color:var(--s2)" }), "Observed: repairs aimed at the real cause"), h("span", { text: "ECE: calibration error, 0 is perfect" }));
+  return block("Stated confidence against observed accuracy", { cap: "Repair decisions at threshold " + R.tau + ". The closer the two marks, the better calibrated the arm.", tag: extra.length ? "Model arms exploratory" : "" }, legend, svg);
+}
+function perFault() {
+  const rows = R.per_fault || [], arms = ARM_ORDER.filter(a => rows.some(r => r.arm === a)), faults = F.filter(f => rows.some(r => r.fault_id === f));
+  if (!rows.length || !arms.length) return null;
+  const table = h("table", {}, h("thead", {}, h("tr", {}, h("th", { text: "Fault" }), arms.map(a => h("th", { class: "num", text: a })))),
+    h("tbody", {}, faults.map(f => { const line = arms.map(a => rows.find(r => r.arm === a && r.fault_id === f)), vals = line.filter(Boolean).map(r => r.cost_mean), lo = Math.min(...vals), hi = Math.max(...vals);
+      return h("tr", {}, h("td", { text: words(f), "data-tip": D.model.fault_text[F.indexOf(f)] || "" }), line.map(r => r ? h("td", { class: "num" + (r.cost_mean === lo ? " best" : ""), style: "background:color-mix(in srgb, var(--seq) " + (hi > lo ? Math.round(70 * (r.cost_mean - lo) / (hi - lo)) : 0) + "%, transparent)",
+        "data-tip": "Arm " + r.arm + ", " + words(f) + "\nMean cost " + n1(r.cost_mean) + " s " + interval(r.cost_lo, r.cost_hi) + ", " + r.n + " replays", text: n1(r.cost_mean) }) : h("td", { class: "num", text: "n/a" }))); })));
+  const range = Object.fromEntries(faults.map(f => { const v = rows.filter(r => r.fault_id === f && arms.includes(r.arm)).map(r => r.cost_mean); return [f, [Math.min(...v), Math.max(...v)]]; }));
+  const grid = h("div", { class: "heat gl", style: "grid-template-columns:4.6rem repeat(" + faults.length + ", minmax(0, 1fr))" }, h("span", {}), faults.map(f => h("span", { class: "hh", text: words(f), "data-tip": D.model.fault_text[F.indexOf(f)] || "" })),
+    arms.map(a => [h("span", { class: "ha", text: a, "data-tip": armLabel(a) + "\n" + D.arms[a].text }), faults.map(f => { const r = rows.find(q => q.arm === a && q.fault_id === f), [lo, hi] = range[f];
+      return r ? h("span", { class: "hc" + (r.cost_mean === lo ? " best" : ""), style: "background:color-mix(in srgb, var(--seq) " + (hi > lo ? Math.round(70 * (r.cost_mean - lo) / (hi - lo)) : 0) + "%, transparent)",
+        "data-tip": "Arm " + r.arm + ", " + words(f) + "\nMean cost " + n1(r.cost_mean) + " s " + interval(r.cost_lo, r.cost_hi) + ", " + r.n + " replays", text: (r.cost_mean === lo ? "▾ " : "") + n1(r.cost_mean) }) : h("span", { class: "hc", text: "n/a" }); })]));
+  return block("Cost by fault at threshold " + R.tau, { wide: true, cap: h("span", { text: "Mean cost in seconds. ▾ = cheapest arm for that fault. Brighter = more expensive than the other arms on that fault." }), note: "Mean cost in seconds for each fault and arm. Shading compares the arms inside one row: the brighter the cell, the more expensive that arm is for that fault. The cheapest arm of each row is in bold." },
+    grid, h("div", { class: "tablewrap nt" }, table));
+}
+let liveArm = null;
+function replayVsLive() {
+  const all = R.replay_vs_live || [], arms = ARM_ORDER.filter(a => all.some(r => r.arm === a));
+  if (!all.length || !arms.length) return null;
+  if (!arms.includes(liveArm)) liveArm = arms.includes("E") ? "E" : arms[0];
+  const rows = F.map(f => all.find(r => r.arm === liveArm && r.fault_id === f)).filter(Boolean), top = niceMax(Math.max(...rows.map(r => Math.max(r.live_mean, r.replay_hi))) * 1.03);
+  const W = 1180, H = 450, m = { l: 62, r: 12, t: 54, b: 92 }, { svg, y } = frame(W, H, m, top, "Mean cost per incident (s)"), step = (W - m.l - m.r) / rows.length, bw = Math.min(52, step * 0.42);
+  rows.forEach((r, i) => {
+    const cx = m.l + step * (i + 0.5);
+    svg.append(s("g", { "data-tip": words(r.fault_id) + ", arm " + liveArm + "\nReplay mean " + n1(r.replay_mean) + " s " + interval(r.replay_lo, r.replay_hi) + ", " + r.n_replay + " replays\nLive mean " + n1(r.live_mean) + " s, " + r.n_live + " live incidents\nLive value inside the replay interval: " + (r.inside ? "yes" : "no") },
+      s("rect", { x: cx - step / 2, y: m.t, width: step, height: H - m.t - m.b, fill: "transparent" }), column(cx - bw - 1, bw, y(0), y(r.replay_mean), "var(--s1)"), column(cx + 1, bw, y(0), y(r.live_mean), "var(--s2)", true), whisker(cx - bw / 2 - 1, y(r.replay_lo), y(r.replay_hi), "var(--ink)"),
+      s("text", { x: cx - bw / 2 - 1, y: y(Math.max(r.replay_hi, r.replay_mean)) - 10, "text-anchor": "middle", "font-size": 15, "font-weight": 700, style: "fill:var(--c)", text: n1(r.replay_mean) }),
+      s("text", { x: cx + bw / 2 + 1, y: y(r.live_mean) - 10, "text-anchor": "middle", "font-size": 15, "font-weight": 700, style: "fill:var(--s2)", text: n1(r.live_mean) })),
+      wrapLabel(words(r.fault_id), cx, H - m.b + 22, 13, 15));
+  });
+  const pick = h("div", { class: "pick" }, arms.map(a => h("button", { class: "plain", type: "button", "aria-pressed": String(a === liveArm), text: "Arm " + a, onclick: () => { liveArm = a; const y0 = window.scrollY; drawResults(); window.scrollTo(0, y0); } })));
+  const inside = rows.filter(r => r.inside).length;
+  const table = h("table", {}, h("thead", {}, h("tr", {}, ["Fault", "Replay mean (s)", "Replay interval", "Live mean (s)", "Live incidents", "Live inside the interval"].map((t, i) => h("th", { class: i ? "num" : "", text: t })))),
+    h("tbody", {}, rows.map(r => h("tr", {}, h("td", { text: words(r.fault_id) }), h("td", { class: "num", text: n1(r.replay_mean) }), h("td", { class: "num", text: interval(r.replay_lo, r.replay_hi) }), h("td", { class: "num", text: n1(r.live_mean) }), h("td", { class: "num", text: r.n_live }), h("td", { class: "num " + (r.inside ? "yes" : "no"), text: r.inside ? "yes" : "no" })))));
+  return block("Replay against the live network", { wide: true, cap: h("span", { text: "Arm " + liveArm + ": live mean inside the replay interval for " + inside + " of " + rows.length + " faults. " + D.counts.live_incidents + " live incidents in total: a check of plausibility, not a test." }),
+    note: "The same arms were also run on the real emulated network (" + D.counts.live_incidents + " live incidents in total). For arm " + liveArm + ", the live mean falls inside the replay interval for " + inside + " of " + rows.length + " faults. With so few live incidents per fault this is a check of plausibility, not a test." },
+    pick, h("div", { class: "legend" }, h("span", {}, h("i", { style: "color:var(--s1)" }), "Replay mean"), h("span", {}, h("i", { class: "solid", style: "color:var(--s2)" }), "Live mean"), h("span", {}, h("i", { class: "whisk", style: "color:var(--ink)" }), "Replay 95% interval")), svg,
+    h("div", { class: "tablewrap nt" }, table));
+}
+function drawResults() {
+  const box = document.getElementById("view-results");
+  if (!R || !R.arm_summary) { box.replaceChildren(h("div", { class: "note", text: "results/analysis/summary.json was not found when this page was built." })); return; }
+  box.replaceChildren(h("div", { class: "dash" }, [kpis(), costByArm(), forest(), hypotheses(), safetyVsCost(), promise(), calibration(), modelArms(), perFault(), replayVsLive()].filter(Boolean)));
+}
+
+// ---------- the Evidence view: counts as tiles, limits, commands, the deviation log as numbered marks ----------
+function inline(text) {                                                   // text with `code` spans, nothing else is interpreted
+  return String(text).split("`").map((part, i) => i % 2 ? h("code", { text: part }) : document.createTextNode(part));
+}
+let devOpen = null;
+function drawEvidence() {
+  const c = D.counts, ev = D.evidence || {}, bank = c.bank_instances || {}, nArms = MAIN.length, taus = new Set(D.runs.filter(r => r.source === "main").map(r => r.tau)).size;
+  const fact = (n, short, text) => h("div", { class: "ro", "data-tip": text }, h("span", { class: "v", text: String(n) }), h("span", { class: "k gl", text: short }), h("span", { class: "k nt" }, text));
+  const facts = h("div", { class: "readouts" },
+    fact(c.replay_incidents.toLocaleString("en-GB"), "replay incidents", "replay incidents in results/incidents_replay.csv: " + c.scoring_instances + " recorded instances, " + nArms + " registered arms, " + taus + " thresholds" + (c.scoring_instances && nArms && taus ? ", " + Math.round(c.replay_incidents / (c.scoring_instances * nArms * taus)) + " seeds each" : "")),
+    fact(c.scoring_instances, "scoring instances", "scoring instances replayed: faults a user could notice, recorded once on the emulated network and kept apart from the tuning data" + (Object.keys(bank).length ? " (bank: " + Object.entries(bank).map(([k, v]) => v + " " + k).join(", ") + ")" : "")),
+    fact(c.live_incidents, "live incidents", "live incidents on the emulated network, used to check the replay (results/incidents_live.csv)"),
+    c.exploratory_incidents ? fact(c.exploratory_incidents.toLocaleString("en-GB"), "exploratory incidents, model arms", "exploratory replay incidents with model arms, kept apart from the registered comparison") : [],
+    R && R.n_incidents ? fact(Number(R.n_incidents).toLocaleString("en-GB"), "incidents in the analysis", "incidents read by the analysis" + (R.n_boot ? ", intervals from " + Number(R.n_boot).toLocaleString("en-GB") + " bootstrap resamples (seed " + R.seed + ")" : "")) : [],
+    fact(ev.tests_collected !== undefined ? ev.tests_collected : "n/a", ev.tests_collected !== undefined ? "automated tests" + (ev.tests_passed !== undefined ? ", " + ev.tests_passed + " passed" : "") : "tests: not recorded", ev.tests_collected !== undefined ? "automated tests in the suite" + (ev.tests_passed !== undefined ? ", " + ev.tests_passed + " passed" : "") + (ev.date ? " on " + ev.date : "") + (ev.command ? " (" + ev.command + ")" : "") + (ev.note ? ". " + ev.note : "") : "size of the test suite: not recorded in this build (demo/evidence.json is missing)"),
+    fact(c.embedded_incidents.toLocaleString("en-GB"), "incidents in this page" + (c.inconsistent_traces ? ", " + c.inconsistent_traces + " flagged" : ""), "incidents embedded in this page for the player: the first seed of every instance, arm and threshold. " + (c.inconsistent_traces ? c.inconsistent_traces + " of them have steps that do not add up to their recorded row and are flagged." : "The steps of every one add up to its recorded row.")));
+  const files = Object.entries(D.sources).filter(([, v]) => v);
+  const srcs = h("div", { class: "srcs gl" }, files.map(([k, v]) => h("span", { class: "chip", "data-tip": k + "\nsha256 " + v }, h("b", { text: k.split("/").pop() }), "sha256 " + v)));
+  const src = h("p", { class: "src nt" }, "Built from: ", files.map(([k, v], i) => [i ? ", " : "", h("code", { text: k }), " (sha256 " + v + ")"]));
+  const dev = h("table", { class: "dev" }, h("thead", {}, h("tr", {}, ["#", "Date", "What changed", "Against", "Reason and evidence"].map(t => h("th", { text: t })))),
+    h("tbody", {}, D.deviations.map(d => h("tr", {}, h("td", { text: d.n }), h("td", { text: d.date, style: "white-space:nowrap" }), h("td", {}, inline(d.change)), h("td", {}, inline(d.against)), h("td", {}, inline(d.reason))))));
+  const detail = h("div", { class: "devdetail gl" }), dates = [...new Set(D.deviations.map(d => d.date))].sort();
+  const open = d => {                                                     // one entry in full under the marks; a second click closes it
+    devOpen = d && devOpen !== d.n ? d.n : null;
+    for (const b of strip.querySelectorAll(".devmark")) b.setAttribute("aria-pressed", String(b.dataset.n === devOpen));
+    const e = D.deviations.find(q => q.n === devOpen);
+    detail.replaceChildren(...(e ? [h("div", { class: "dh", text: "#" + e.n + " · " + e.date }), h("div", { class: "dc" }, inline(e.change)), h("div", { class: "dr" }, h("b", { text: "Against" }), inline(e.against)), h("div", { class: "dr" }, h("b", { text: "Reason" }), inline(e.reason))]
+      : [h("div", { class: "dr", text: "Select a number to read that entry." })]));
+  };
+  const strip = h("div", { class: "devstrip gl" }, dates.map(date => { const list = D.deviations.filter(d => d.date === date);
+    return h("div", { class: "devgroup" }, h("div", { class: "dk" }, date + " · ", h("b", { text: String(list.length) })), h("div", { class: "marks" }, list.map(d => h("button", { class: "devmark", type: "button", "data-n": d.n, "aria-pressed": "false", "aria-label": "Deviation " + d.n, "data-tip": "#" + d.n + " · " + d.date + "\n" + d.change.replace(/`/g, ""), text: d.n, onclick: e => { open(d); e.currentTarget.blur(); } })))); }));
+  const keep = devOpen; devOpen = null; open(D.deviations.find(d => d.n === keep) || null);
+  document.getElementById("view-evidence").replaceChildren(
+    h("section", { class: "block" }, h("h2", { text: "What backs the numbers" }), h("p", { class: "sub nt", text: "Everything on this page is read from files in the repository. Nothing is typed in by hand." }), facts, srcs, src),
+    h("section", { class: "block" }, h("h2", { text: "Known limits" }), h("p", { class: "sub nt", text: "What the results do not show." }), h("ul", { class: "plainlist", style: "margin-top:0.7rem" }, D.limits.map(t => h("li", { text: t })))),
+    h("section", { class: "block" }, h("h2", { text: "Reproduce" }), h("p", { class: "sub nt", text: "From the repository root. The recorded bank is in the repository, so no network lab is needed for these commands." }), h("div", { class: "cmds", style: "margin-top:0.7rem" }, D.reproduce.map(([cmd, what]) => [h("code", { text: cmd }), h("span", { text: what })]))),
+    h("section", { class: "block" }, h("h2", { text: "Deviations from the plan (" + D.deviations.length + ")" }), h("p", { class: "cap1 gl", text: "Every change against the plan, by the date it was logged. Entries are added, never edited." }), h("p", { class: "sub nt", text: "Every change against the work plan, the interim report or the design, from docs/DEVIATIONS.md. Entries are added, never edited." }), strip, detail, h("div", { class: "nt" }, dev)));
+}
+
+// ---------- notes: off by default (glance mode); the button, the key n or &notes=1 in the address turn the explanations and tables on ----------
+function setNotes(on) { document.body.classList.toggle("notes-on", on); document.getElementById("notesbtn").setAttribute("aria-pressed", String(on)); }
+document.getElementById("notesbtn").onclick = e => { setNotes(!document.body.classList.contains("notes-on")); e.currentTarget.blur(); };
+document.addEventListener("keydown", e => {
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (e.ctrlKey || e.metaKey || e.altKey || tag === "input" || tag === "select" || tag === "textarea") return;
+  if (e.key === "n" || e.key === "N") setNotes(!document.body.classList.contains("notes-on"));
+});
+
+// ---------- views, start (one theme: a "theme" option in the address is ignored) ----------
+function show(view) {
+  for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-selected", String(b.dataset.view === view));
+  for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === "view-" + view);
+  if (view !== "player" && view !== "ops") stop();
+  if (typeof OPS !== "undefined") OPS.setVisible(view === "ops");
+  window.scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => { show(b.dataset.view); b.blur(); };
+// ---------- live mode: a fault injected into the running lab, the agent's steps shown as they are recorded ----------
+const LAB = { on: false, busy: false, healthy: true, session: "", arms: [], taus: [], seen: 0, x: null, t0: 0, note: "", timer: null };
+async function labProbe() {                                               // is a lab attached to the local server?
+  if (!location.protocol.startsWith("http")) return;
+  try { const info = await (await fetch("api/live/status", { cache: "no-store" })).json();
+    Object.assign(LAB, { on: !!info.available, healthy: info.healthy !== false, session: info.session || "", arms: info.arms || [], taus: info.taus || [] });
+    if (info.busy && !LAB.busy) labFollow();                              // the page was reloaded during a live incident
+  } catch (e) { /* no server: no live mode */ }
+  if (typeof OPS !== "undefined") OPS.sync();
+}
+function labNew(arm, tau, seed) {                                         // an empty incident that the events fill in
+  const run = { id: "live-lab", arm, instance: -1, tau, seed, steps: [], pending: true, phases: [], running: null, row: null };
+  return { arm, run, lab: true, row: { n_users: 0, cost_outage_s: 0, t_restore_s: 1, cost_total_s: 0 }, omega: 0 };
+}
+async function labStart() {                                               // the button: inject the chosen fault now
+  if (!LAB.on || LAB.busy) return;
+  const arm = LAB.arms.includes(S.arm) ? S.arm : "E", tau = LAB.taus.includes(S.tau) ? S.tau : "0.9", seed = 1000 + Math.floor(Math.random() * 900);
+  stop(); LAB.note = "";
+  try {
+    const resp = await fetch("api/live/start?" + new URLSearchParams({ fault: S.fault, arm, tau, seed: String(seed) }), { method: "POST" });
+    const got = await resp.json(); if (!resp.ok) throw new Error(got.error || resp.statusText);
+  } catch (err) { LAB.note = "Live incident not started: " + err.message; if (typeof OPS !== "undefined") OPS.sync(); return; }
+  LAB.x = labNew(arm, tau, seed); labFollow();
+}
+function labFollow() {                                                    // poll the server until the lab is reset
+  LAB.busy = true; LAB.seen = 0; LAB.t0 = 0; if (!LAB.x) LAB.x = labNew(S.arm, S.tau, 0);
+  clearInterval(LAB.timer); LAB.timer = setInterval(labPoll, 300); labPoll();
+}
+async function labPoll() {
+  let got; try { got = await (await fetch("api/live/events?since=" + LAB.seen, { cache: "no-store" })).json(); } catch (e) { return; }
+  const x = LAB.x, run = x.run; LAB.seen += got.events.length;
+  for (const e of got.events) {
+    if (e.type === "phase" || e.type === "invisible" || e.type === "error" || e.type === "reset") run.phases.push({ name: e.type === "phase" ? e.name : e.type, text: e.text, t: e.t, bad: e.type === "error" || e.type === "invisible" || (e.type === "reset" && !e.ok) });
+    if (e.type === "injected") { run.instance = D.instances.push(e.instance) - 1; D.network.truth[run.instance] = e.truth; LAB.t0 = performance.now() - e.t * 1000; }
+    if (e.type === "ticket") { const inst = D.instances[run.instance]; inst.ticket_label = e.label; inst.ticket_output = e.output; x.omega = e.omega; }
+    if (e.type === "users") { x.row.n_users = e.n_users; x.row.cost_outage_s = x.omega * e.n_users; D.instances[run.instance].n_users = e.n_users; }   // costsAt reads the outage rate as cost_outage_s / t_restore_s
+    if (e.type === "running") run.running = { kind: e.kind, name: e.name };
+    if (e.type === "belief") run.belief = e.belief;                         // what the arm believes now, before its next action ends
+    if (e.type === "step") { run.steps.push(e.step); run.running = null; S.shown = [x]; S.pos = run.steps.length - 1; }
+    if (e.type === "row") { run.row = e.row; run.id = e.id; run.consistent = e.consistent; x.row = rowOf(run); run.pending = false; run.running = null; }
+    if (e.type === "reset") LAB.healthy = e.ok;
+  }
+  if (got.done) { clearInterval(LAB.timer); LAB.busy = false; run.pending = false; run.running = null; }
+  if (got.events.length || got.done) { if (run.steps.length) drawPlayer(); else if (typeof OPS !== "undefined") OPS.sync(); tick(); }
+}
+async function probe() {                                                  // is the local server there? Only asked when the page was served by it
+  if (!location.protocol.startsWith("http")) return;
+  try {
+    const resp = await fetch("api/health", { cache: "no-store" });
+    if (!resp.ok) return;
+    const info = await resp.json();
+    if (info.ok) { S.live = true; document.getElementById("mode").classList.add("live"); document.getElementById("modetext").textContent = "Live replay"; document.getElementById("mode").setAttribute("data-tip", "Registered arms are run now by the project's own code on the recorded measurements.\nModel arms always show their recorded trace."); }
+  } catch (e) { /* opened without the server: the embedded traces are used */ }
+}
+</script>
+<script>
+/*ND_OPS*/
+</script>
+<script>
+"use strict";
+(async function start() {
+  const opts = Object.fromEntries(location.hash.replace(/^#/, "").split("&").filter(Boolean).map(p => { const [k, v] = p.split("="); return [k, v === undefined ? true : decodeURIComponent(v)]; }));
+  document.getElementById("mode").setAttribute("data-tip", "Showing the traces recorded in the repository.\nRun: uv run python -m demo.serve to let the code decide again with any seed.");
+  if (opts.notes && opts.notes !== "0") setNotes(true);
+  drawResults(); drawEvidence();
+  await probe(); labProbe();
+  if (opts.fault) S.fault = opts.fault;
+  if (opts.inst !== undefined) { S.inst = Number(opts.inst); if (D.instances[S.inst]) S.fault = D.instances[S.inst].fault; }
+  if (opts.arm) S.arm = opts.arm;
+  if (opts.tau) S.tau = opts.tau;
+  normalise();
+  if (opts.cmp) S.cmp = opts.cmp;
+  if (opts.seed && S.live) S.seed = Number(opts.seed);
+  await refresh();
+  if (opts.step) go(opts.step === "end" ? lastPos() : Number(opts.step) - 1);
+  const asked = ["ops", "player", "results", "evidence"].find(v => opts[v]);   // #results, #player ... open that view; with nothing asked the map opens when the browser can draw it
+  show(asked || (OPS.canDraw() ? "ops" : "player"));
+})();
+</script>
+</body>
+</html>
