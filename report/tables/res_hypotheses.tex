@@ -1,0 +1,11 @@
+\begin{tabularx}{\linewidth}{lXlX}
+\toprule
+ID & Hypothesis & Verdict & Evidence \\
+\midrule
+H0 & Information gain per cost is cheaper than cheapest-first (A) and the tree (B) & supported & E vs A $-$11.80 [$-$13.67, $-$10.10] s; E vs B $-$119.79 [$-$159.96, $-$81.38] s \\
+H1 & A calibrated belief keeps wrong repairs within 1 $-$ $\tau$ & not supported & E at 0.7 keeps; E at 0.8 keeps; E at 0.9 keeps; E at 0.95 keeps; E$\times$3 at 0.7 keeps; E$\times$3 at 0.8 keeps; E$\times$3 at 0.9 unclear; E$\times$3 at 0.95 breaks \\
+H2 & No free lunch: at equal wrong-repair rate E costs no more & supported & E$\times$2 supported $-$0.07 [$-$0.12, $-$0.03] s (1 point); E$\times$3 not comparable (0 points) \\
+H3 & The promise gap grows with calibration error & not supported & $\rho$ $-$0.10 [$-$0.60, 0.45] over 16 points \\
+H4 & Jev typed probabilities are better calibrated than verbalised ones & not run & Jev was not available; arms C and D on substitute models are exploratory (DEVIATIONS 21, 23) \\
+\bottomrule
+\end{tabularx}
