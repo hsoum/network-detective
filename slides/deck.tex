@@ -1,0 +1,252 @@
+% Presentation, 11 December 2026: 12 minutes + 3 minutes of questions.
+% Build: cd slides && pdflatex deck && pdflatex deck
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme{metropolis}                                  % plain theme, no decoration
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}                                   % vector fonts (no bitmap fallback)
+\usepackage[utf8]{inputenc}
+\usepackage{booktabs,tabularx}
+\graphicspath{{../results/analysis/figures/}}          % figures written by `python -m analysis`
+\newcommand{\tab}[1]{\input{../report/tables/#1}}      % tables written by `report/make_tables.py`
+\setbeamertemplate{frame numbering}[fraction]          % slide number / total, to keep time
+\metroset{block=fill,sectionpage=none}                 % no separate section pages: fewer clicks in 12 minutes
+
+\title{AI Network Detective: repairing network faults at the lowest cost}
+\author{Hichem Soumati, Sid Ahmed Mekiri, Yuba Ouhraichou, Amani Brahimi}
+\institute{ESILV, Computer Networks. Supervisor: Dr.\ Hrishikesh Dutta}
+\date{11 December 2026}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------- 1. Introduction (about 2 min)
+\section{Introduction}
+
+\begin{frame}{The problem}
+  \begin{itemize}
+    \item A user reports ``the web page does not load''. An agent must find the cause, repair it and check the repair.
+    \item Every action costs time: each test, each repair, and every second the users stay without service.
+    \item A wrong repair costs more than a test: 32 to 74 s measured, and 17 of 147 repair attempts broke something else.
+  \end{itemize}
+  \begin{block}{Question}
+    Which way of choosing tests and deciding when to repair restores service at the lowest total cost, and does it stay safe?
+  \end{block}
+\end{frame}
+
+\begin{frame}{What we built and measured}
+  \begin{columns}[T]
+    \column{0.55\linewidth}
+    \begin{itemize}
+      \item Emulated campus network (NIKA, Kathar\'a on Docker), 9 fault types.
+      \item 60 fault instances observed, 5 runs of every tool on each.
+      \item 147 repair attempts measured, right and wrong.
+      \item 15,600 replayed incidents, 54 live incidents.
+      \item 897 automated tests; 22 recorded deviations from the plan.
+    \end{itemize}
+    \column{0.42\linewidth}
+    \begin{block}{Cost of one incident, in seconds}
+      tests + repairs + damage\\ + agent + escalation\\ + users affected $\times$ time to restore
+    \end{block}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 2. Existing approaches (about 1.5 min)
+\section{Existing approaches}
+
+\begin{frame}{Existing approaches}
+  \small
+  \begin{tabularx}{\linewidth}{lXl}
+    \toprule
+    Work & What it measures & Reported \\
+    \midrule
+    NIKA benchmark & detection, localisation, root cause of LLM agents & root cause 5.5--55.3\% \\
+    AIOpsLab & agents on cloud incidents, including mitigation & best agent 59.3\% \\
+    RCACopilot & root-cause category from incident text & Micro-F1 0.77 \\
+    Rish et al.\ 2005 & adaptive probing by information gain & 60--75\% fewer probes \\
+    \bottomrule
+  \end{tabularx}
+  \normalsize
+  \begin{itemize}
+    \item These works score \emph{accuracy}. None prices the tests, the wrong repairs and the outage together.
+    \item NIKA does not evaluate repairs at all.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------- 3. Methodology (about 3 min)
+\section{Methodology}
+
+\begin{frame}{Six agents, one rule for repairing}
+  \small
+  \begin{tabularx}{\linewidth}{lX}
+    \toprule
+    Arm & How it chooses the next test \\
+    \midrule
+    A & fixed order, cheapest test first \\
+    B & decision tree trained offline \\
+    E & Bayesian belief; picks the test with the most information per second of cost \\
+    E$\times$0.5, E$\times$2, E$\times$3 & same as E with the belief made under- or over-confident \\
+    \bottomrule
+  \end{tabularx}
+  \normalsize
+  \begin{itemize}
+    \item All arms repair when the belief in one cause reaches a threshold $\tau$ (0.7, 0.8, 0.9, 0.95), and escalate to a human when no test helps.
+    \item Promise of the threshold: at most $1-\tau$ of the repairs are wrong.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{How the comparison is made}
+  \begin{enumerate}
+    \item \textbf{Observe} (E1): inject each fault, record every tool's output and time.
+    \item \textbf{Repair matrix} (E2): apply every repair to every fault; measure settling time and damage.
+    \item \textbf{Replay} (E4): each arm faces the same 520 recorded incidents, paired by seed.
+    \item \textbf{Live check} (E5): arms A, B, E on the real network, 54 incidents.
+    \item \textbf{Sensitivity} (E6): change every assumed constant and look at the ranking again.
+  \end{enumerate}
+  \begin{itemize}
+    \item Tuning data and scoring data never mix; the code refuses to run if they do.
+    \item Hypotheses and decision rules were written before the data existed.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------- 4. Key results (about 4 min)
+\section{Key results}
+
+\begin{frame}{Cost per arm}
+  \centering
+  \includegraphics[height=0.40\textheight]{cost_by_arm}
+
+  \tiny
+  \tab{arms}
+\end{frame}
+
+\begin{frame}{The Bayesian agent is cheaper and safer than the fixed order}
+  \begin{columns}[T]
+    \column{0.5\linewidth}
+    \includegraphics[width=\linewidth]{safety_vs_cost}
+    \column{0.48\linewidth}
+    \begin{itemize}
+      \item E against A: 11.6 s cheaper per incident, interval [9.9, 13.5].
+      \item 65\% fewer tests (1.83 against 5.24).
+      \item 2.4 wrong repairs per 100, against 5.1.
+      \item E against the tree B: 120 s cheaper on average, but only because B escalates 6.5\% of incidents. On six of nine faults they cost the same.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Does calibration keep repairs safe?}
+  \begin{columns}[T]
+    \column{0.30\linewidth}
+    \includegraphics[width=\linewidth]{reliability_diagram}
+    \column{0.68\linewidth}
+    \footnotesize
+    \begin{tabular}{@{}ll@{}}
+      \toprule
+      H0 \; information per cost is cheaper & supported \\
+      H1 \; calibration keeps the promise $1-\tau$ & not supported \\
+      H2 \; no free lunch at equal safety & supported (one point) \\
+      H3 \; gap grows with calibration error & not supported \\
+      H4 \; typed against written probabilities & not run as registered \\
+      \bottomrule
+    \end{tabular}
+  \end{columns}
+  \small
+  \begin{itemize}
+    \item E keeps the promise at every threshold. The over-confident E$\times$3 breaks it clearly only at $\tau = 0.95$ (12\% wrong against 5\% promised).
+    \item Two of our four predictions were not supported; we report them as findings.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Live network against replay}
+  \begin{columns}[T]
+    \column{0.50\linewidth}
+    \includegraphics[width=\linewidth,height=0.72\textheight,keepaspectratio]{replay_vs_live}
+    \column{0.48\linewidth}
+    \small
+    \begin{itemize}
+      \item Same order live and in replay: E, then A, then B.
+      \item Live costs are higher: 157 s against 83 s for E.
+      \item Tests and repairs agree; the gap is in the outage time, part of it time spent by our own checks.
+      \item Replay compares arms; it does not predict absolute cost.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 5. Discussion (about 1.5 min)
+\section{Discussion}
+
+\begin{frame}{How much does the result depend on our assumptions?}
+  \begin{itemize}
+    \item Reading times come from studies of menus and text, not command output.
+    \item One constant at a time, 29 runs: E is the cheapest arm in all of them.
+    \item All reading constants together, from $\times 0$ to $\times 4$: E stays cheapest. At $\times 8$ it ties with E$\times$2.
+    \item Random error on every test cost, 200 draws: E stays cheapest in 91\%.
+    \item The order of the arms \emph{behind} E is not stable (kept in 33\% of draws).
+    \item The cost-dependent threshold brought no gain over a fixed $\tau = 0.9$.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Limits and conclusion}
+  \begin{columns}[T]
+    \column{0.5\linewidth}
+    \textbf{Limits}
+    \begin{itemize}
+      \item One emulated network, 26 scoring instances.
+      \item Escalation time and operator rate are assumed.
+      \item Two weak packet-corruption faults were invisible to the user checks.
+      \item No cost comparison with published agents: they report accuracy, not cost.
+    \end{itemize}
+    \column{0.48\linewidth}
+    \textbf{Conclusion}
+    \begin{itemize}
+      \item Choosing tests by information per second of cost restores service more cheaply than a fixed order, with fewer wrong repairs.
+      \item A calibrated belief kept the safety promise at every threshold.
+      \item Code, data and every deviation are in the repository.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[standout]
+  Questions
+\end{frame}
+
+% ---------------------------------------------------------------- backup slides (not presented)
+\appendix
+
+\begin{frame}{Backup: language models as the source of belief (exploratory)}
+  \footnotesize
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Arm, $\tau = 0.9$ & Cost (s) & Tests & Repairs right & Escalated \\
+    \midrule
+    E, exact Bayes (520 incidents) & 82.8 & 1.83 & 97.5\% & 0\% \\
+    Qwen2.5-7B, written probabilities (520) & 1,333.4 & 7.99 & 29.8\% & 62.1\% \\
+    Qwen2.5-7B, letter probability (520) & 1,071.1 & 1.16 & 30.2\% & 49.8\% \\
+    Kev-0.8B, typed probabilities (520) & 2,235.8 & 20.00 & no repair & 100\% \\
+    Sonnet 5.5, written probabilities (26) & 894.9 & 9.12 & 16 of 16 & 10 of 26 \\
+    Haiku 5.5, written probabilities (26) & 1,074.5 & 10.19 & 14 of 14 & 12 of 26 \\
+    \bottomrule
+  \end{tabular}
+  \begin{itemize}
+    \item Small open model: sure and wrong. Vendor models and Kev: careful, then stuck at the threshold.
+    \item Haiku 5.5 at $\tau = 0.8$: 154.5 s, every incident restored, 3 wrong repairs in 30.
+    \item Not the registered test of H4: other models, and a sample of 26 for the vendor models.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Backup: planned comparisons}
+  \small
+  \tab{comparisons}
+\end{frame}
+
+\begin{frame}{Backup: cost per fault}
+  \centering
+  \includegraphics[height=0.8\textheight]{per_fault_heatmap}
+\end{frame}
+
+\begin{frame}{Backup: where the cost goes}
+  \centering
+  \includegraphics[height=0.8\textheight]{cost_components}
+\end{frame}
+
+\end{document}

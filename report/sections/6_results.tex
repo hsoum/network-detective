@@ -1,0 +1,72 @@
+\section{Key results}
+\label{sec:results}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\linewidth]{cost_by_arm}
+  \caption{Mean incident cost per arm and repair threshold $\tau$, with 95\% bootstrap intervals.}
+  \label{fig:cost-by-arm}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.75\linewidth]{safety_vs_cost}
+  \caption{Wrong repairs per 100 repairs against mean incident cost, one point per arm and threshold.}
+  \label{fig:safety-cost}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\linewidth]{cost_components}
+  \caption{Mean incident cost split into its six terms, at $\tau = 0.9$.}
+  \label{fig:components}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.75\linewidth]{reliability_diagram}
+  \caption{Reliability diagram: stated confidence at each repair against the share of correct repairs.}
+  \label{fig:reliability}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.9\linewidth]{per_fault_heatmap}
+  \caption{Mean incident cost per arm and fault, at $\tau = 0.9$.}
+  \label{fig:per-fault}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\linewidth]{replay_vs_live}
+  \caption{Mean incident cost per fault and arm: live validation against replay, at $\tau = 0.9$.}
+  \label{fig:replay-live}
+\end{figure}
+
+\begin{table}[t]
+  \centering\small
+  \input{tables/arms}
+  \caption{Replay results per arm at $\tau = 0.9$ (520 incidents per arm). Wrong / 100: wrong repairs per 100 repairs. First correct: share of incidents whose first repair was the right one.}
+  \label{tab:arms}
+\end{table}
+
+\begin{table}[t]
+  \centering\small
+  \input{tables/comparisons}
+  \caption{Planned comparisons at $\tau = 0.9$, paired by seed; $p$ from a Wilcoxon test with Holm correction.}
+  \label{tab:comparisons}
+\end{table}
+
+\begin{table}[t]
+  \centering\small
+  \input{tables/hypotheses}
+  \caption{Verdicts of the pre-registered hypotheses.}
+  \label{tab:hypotheses}
+\end{table}
+
+\begin{table}[t]
+  \centering\small
+  \input{tables/calibration}
+  \caption{Calibration of the stated confidence at each repair, $\tau = 0.9$.}
+  \label{tab:calibration}
+\end{table}

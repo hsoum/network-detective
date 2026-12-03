@@ -1,0 +1,202 @@
+{
+  "version": "v1.1",
+  "frozen": "2026-10-14",
+  "supersedes": "constants_v1.json (v1.0). Only the reading-effort block changed: the in-house reading-time study (E3) was withdrawn on 2026-10-14, because an average of our own team's reading times is not a reference. a, b_vs and b_hh are plain published values; t_tok follows the price rule of the agent's own cost (reading_reference); words_per_minute, words_per_token and min_readings_for_fit are gone.",
+  "design": "docs/DESIGN.md section 6.7 (constants), 6.3 (reading effort), 6.6 (tau bounds), 7.1 (loop limits)",
+  "note": "Frozen. Never edit this file: a change creates the next version plus an entry in docs/DEVIATIONS.md.",
+  "constants": {
+    "a": {
+      "symbol": "a",
+      "meaning": "R2 start-up time of reading one test output: one mental operator",
+      "unit": "s",
+      "value": 1.2,
+      "provenance": "reference",
+      "source": "Kieras 2001, the mental operator: 1.2 s",
+      "note": "Alternative published value of the same quantity: Card, Moran and Newell 1980 give 1.35 s. Not used; the sweep (x0.5, x2) covers it.",
+      "sweep": [0.5, 2.0],
+      "sweep_kind": "multiplier"
+    },
+    "b_vs": {
+      "symbol": "b_vs",
+      "meaning": "R2 scanning time per output line (visual search)",
+      "unit": "s/line",
+      "value": 0.08,
+      "provenance": "reference",
+      "source": "Cockburn, Gutwin and Greenberg 2007, visual search: 0.08 s per item",
+      "sweep": [0.5, 2.0],
+      "sweep_kind": "multiplier"
+    },
+    "b_hh": {
+      "symbol": "b_hh",
+      "meaning": "R2 decision time per bit of choice (Hick-Hyman law; bits = log2 of the number of labels a tool can return)",
+      "unit": "s/bit",
+      "value": 0.08,
+      "provenance": "reference",
+      "source": "Cockburn, Gutwin and Greenberg 2007, Hick-Hyman decision time: 0.08 s per bit",
+      "sweep": [0.5, 2.0],
+      "sweep_kind": "multiplier"
+    },
+    "t_tok": {
+      "symbol": "t_tok",
+      "meaning": "R3 reading time per output token: the reference model's input price per token divided by the operator's hourly rate, the same price / rate rule as the agent's own cost (D7). Not a reading speed. Computed from reading_reference and rho_h_usd_per_h.",
+      "unit": "s/token",
+      "rule": "usd_per_mtok_in / 1e6 / rho_h_usd_per_h * 3600",
+      "provenance": "reference",
+      "source": "reading_reference.usd_per_mtok_in and rho_h_usd_per_h",
+      "sweep": [0.042, 10.0],
+      "sweep_kind": "usd_per_mtok_in",
+      "sweep_note": "the cheapest and the dearest input price in agent.llm.PRICES: jev-1.13.0 0.042 and claude-fable-5-1 10.00 USD per million tokens. Run it with CostModel(..., overrides={'reading_usd_per_mtok_in': price})."
+    },
+    "C_nom_bps": {
+      "symbol": "C_nom",
+      "meaning": "nominal link capacity: converts bytes x hops into link-seconds (lambda_U = 8 / C_nom) and sets the traffic cap",
+      "unit": "bit/s",
+      "value": 1000000000,
+      "source": "design value for a campus link; the emulated veth links have no capacity of their own (DESIGN 6.4)",
+      "sweep": [100000000, 10000000000],
+      "sweep_kind": "absolute",
+      "sweep_note": "0.1 and 10 Gbit/s"
+    },
+    "cap_fraction": {
+      "symbol": "cap",
+      "meaning": "a test whose average sending rate exceeds this share of C_nom is removed from the candidate set",
+      "unit": "fraction of C_nom",
+      "value": 0.01,
+      "source": "VScope precedent, 1 percent = 10 Mbit/s (DESIGN 6.4)",
+      "sweep": [0.001, 0.1],
+      "sweep_kind": "absolute",
+      "sweep_note": "0.1 and 10 percent of C_nom"
+    },
+    "rho_h_usd_per_h": {
+      "symbol": "rho_h",
+      "meaning": "price of one hour of operator time: converts the agent's token bill into seconds",
+      "unit": "USD/h",
+      "value": 50,
+      "source": "assumed (DESIGN 6.5)",
+      "sweep": [10, 250],
+      "sweep_kind": "absolute"
+    },
+    "T_h_s": {
+      "symbol": "T_h",
+      "meaning": "human handling time when the agent escalates (c_esc); service counts as restored this long after the hand-over",
+      "unit": "s",
+      "value": 900,
+      "source": "assumed (DESIGN 6.5)",
+      "sweep": [300, 1800],
+      "sweep_kind": "absolute"
+    },
+    "omega": {
+      "symbol": "omega",
+      "meaning": "weight of one user-second of outage against one operator-second",
+      "unit": "dimensionless",
+      "value": 1,
+      "source": "assumed (DESIGN 6.5)",
+      "sweep": [0, 0.1, 10],
+      "sweep_kind": "absolute"
+    },
+    "K_max": {
+      "meaning": "most tests one incident may run before the agent escalates",
+      "unit": "tests",
+      "value": 20,
+      "source": "DESIGN 7.1"
+    },
+    "J_max": {
+      "meaning": "most failed repairs before the agent escalates",
+      "unit": "repairs",
+      "value": 3,
+      "source": "DESIGN 7.1"
+    },
+    "eig_min_bits": {
+      "meaning": "escalate when no available test carries at least this much expected information",
+      "unit": "bit",
+      "value": 0.01,
+      "source": "DESIGN 7.1"
+    },
+    "tau_bounds": {
+      "meaning": "clip range of the cost-dependent repair threshold tau(r)",
+      "unit": "probability",
+      "value": [0.70, 0.99],
+      "source": "DESIGN 6.6"
+    },
+    "tau_fixed": {
+      "meaning": "the fixed repair thresholds compared in the experiments",
+      "unit": "probability",
+      "value": [0.7, 0.8, 0.9, 0.95],
+      "source": "DESIGN 1 (H1) and 6.6"
+    },
+    "settle_percentile": {
+      "meaning": "percentile of the measured time-to-stable-service used as the settling wait T_settle(r)",
+      "unit": "percent",
+      "value": 95,
+      "source": "DESIGN 5"
+    },
+    "verify_fail_smoothing": {
+      "meaning": "pseudo-counts added to both outcomes (fails, passes) of every measured P(verify fails | fault, repair), so a rate of 0/5 or 1/1 never zeroes a hypothesis for good",
+      "unit": "pseudo-counts",
+      "value": 0.5,
+      "source": "implementation choice, NOT in DESIGN: 7.1 uses the raw measured rates, but the repair matrix has 1 to 15 rows per pair. Set to 0 to use raw rates."
+    }
+  },
+  "reading_reference": {
+    "provider": "anthropic",
+    "model": "claude-sonnet-5-5",
+    "usd_per_mtok_in": 2.00,
+    "price_date": "2026-10-14",
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "why": "reference model reader for R3; fixed for every arm"
+  },
+  "alpha": {
+    "note": "The likelihood smoothing alpha is chosen by leave-one-instance-out log-loss on tuning data (DESIGN 7.1) inside tools/likelihood.py and stored in results/tables_v1.json, not here."
+  },
+  "verify_check": {
+    "meaning": "the verification step is the user check on the ticket PC; its reading effort is charged to every repair as c(verify) = measured seconds + R(verify)",
+    "lines": 6,
+    "tokens": 77,
+    "n_labels": 6,
+    "source": "healthy user-check output captured live on 2026-10-14 (reproduced in tests/test_lab_user_check.py): 6 lines, 77 tokens under tiktoken cl100k_base; 6 labels from lab.UserCheck (ok, no_address, dns_fail, connect_fail, dns_slow, slow)"
+  },
+  "providers": {
+    "none": {
+      "meaning": "Bayesian arms A, B, E and Ex*: the agent costs its measured CPU seconds, no tokens"
+    },
+    "anthropic": {
+      "usd_per_mtok_in": null,
+      "usd_per_mtok_out": null,
+      "price_date": null,
+      "source": "fill from the provider's dated price list when the key exists (DESIGN 6.5); cost.model refuses to guess a price"
+    },
+    "openai": {
+      "usd_per_mtok_in": null,
+      "usd_per_mtok_out": null,
+      "price_date": null,
+      "source": "fill from the provider's dated price list when the key exists (DESIGN 6.5); cost.model refuses to guess a price"
+    },
+    "jev": {
+      "usd_per_mtok_in": null,
+      "usd_per_mtok_out": null,
+      "price_date": null,
+      "source": "fill from Jev's dated price list when the endpoint exists (DESIGN 6.5); cost.model refuses to guess a price"
+    }
+  },
+  "effort_units": {
+    "meaning": "the work plan's 1 to 5 effort units (prototype TOOLS table, sim3.py), assigned to our 15 tools through the nearest taxonomy entry. Used only when CostModel(use_effort_units=True) for the sensitivity analysis (DESIGN 9.3 item 6).",
+    "taxonomy_units": {"dig": 1, "ping": 1, "ping_big_df": 1, "ip_route": 1, "tc_stats": 1, "ip_neigh": 1, "ss_tcp": 1, "host_cpu": 1, "ospf_nbrs": 2, "nft_rules": 2, "dhcp_lease": 2, "iperf3": 3, "capture": 5, "dig_authoritative": 1, "resolv_conf": 1, "dig_query_time": 1, "dig_answer_check": 1, "ospf_interface": 2, "frr_process": 2, "ip_addr": 1, "ping_gateway": 1, "link_counters": 1, "ping_loss_pattern": 2, "tracepath": 2, "top_talkers": 2, "arping_dup": 1},
+    "map": {
+      "dig_name": {"nearest": "dig", "units": 1, "why": "same command: dig of the service name"},
+      "dig_server": {"nearest": "dig_authoritative", "units": 1, "why": "dig aimed at the DNS server itself"},
+      "resolv_conf": {"nearest": "resolv_conf", "units": 1, "why": "same command: cat /etc/resolv.conf"},
+      "curl_web": {"nearest": "iperf3", "units": 3, "why": "judgement call: the only taxonomy entry that measures an end-to-end transfer; curl times a 263 KB download"},
+      "ping_web": {"nearest": "ping", "units": 1, "why": "same command: a ping burst to the service address"},
+      "ping_gateway": {"nearest": "ping_gateway", "units": 1, "why": "same command: ping of the intended gateway"},
+      "route_default": {"nearest": "ip_route", "units": 1, "why": "default route (and address) of the PC"},
+      "traceroute_web": {"nearest": "tracepath", "units": 2, "why": "hop-by-hop path discovery"},
+      "mtr_web": {"nearest": "ping_loss_pattern", "units": 2, "why": "20 probes with per-hop loss; tracepath would give the same 2 units"},
+      "nstat_pc": {"nearest": "link_counters", "units": 1, "why": "kernel error counters (checksum errors); ss_tcp would give the same 1 unit"},
+      "ospf_neighbors_path": {"nearest": "ospf_nbrs", "units": 2, "why": "same command: vtysh show ip ospf neighbor"},
+      "routes_path": {"nearest": "ospf_nbrs", "units": 2, "why": "judgement call: same access path (vtysh on a router) rather than the host-side ip_route"},
+      "link_counters_path": {"nearest": "link_counters", "units": 1, "why": "same command: ip -s link, here on the path routers"},
+      "tc_services": {"nearest": "tc_stats", "units": 1, "why": "same command: tc -s qdisc"},
+      "named_status": {"nearest": "frr_process", "units": 2, "why": "process-presence check with pgrep"}
+    }
+  }
+}

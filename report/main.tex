@@ -1,0 +1,48 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Packages ----------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\graphicspath{{../results/analysis/figures/}}          % figures written by `python -m analysis`
+\newcommand{\tab}[1]{\input{../results/analysis/tables/#1}}  % tables written by `python -m analysis`
+\newcommand{\EIG}{\mathrm{EIG}}
+\newcommand{\inc}{\mathrm{inc}}
+
+\title{\textbf{AI Network Detective}\\[4pt]
+\large Cost-aware fault diagnosis, repair and verification on an emulated campus network}
+\author{Aboubakr Hichem SOUMATI \and Sid Ahmed MEKIRI \and Yuba OUHRAICHOU \and Amani BRAHIMI\\[2pt]
+\small Computer Networks, ESILV --- Final project report\\
+\small Supervisor: Dr.\ Hrishikesh Dutta}
+\date{10 December 2026}
+
+\begin{document}
+\maketitle
+
+% Limit: 5,000 words. Count with:  texcount -inc -total main.tex
+% Each section file under sections/ is written by the team. The fact sheet with every number
+% to cite is report/FACTS.md (generated from results/analysis/summary.json).
+
+\input{sections/1_problem}        % Problem description
+\input{sections/2_contributions}  % Key contributions
+\input{sections/3_related}        % Existing similar works
+\input{sections/4_method}         % Methodology
+\input{sections/5_repository}     % Code repository
+\input{sections/6_results}        % Key results
+\input{sections/7_discussion}     % Discussion and comparison
+\input{sections/8_conclusion}     % Conclusions
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}

@@ -1,0 +1,6 @@
+hypothesis,statement,rule,verdict,evidence
+H0,Information gain per cost is cheaper than cheapest-first (A) and the tree (B),interval of E-A and E-B below 0 at tau 0.9,supported,"E vs A -11.60 [-13.47, -9.92] s; E vs B -119.79 [-159.96, -81.38] s"
+H1,A calibrated belief keeps wrong repairs within 1 - tau,E keeps at all four tau; Ex3 breaks at tau >= 0.9,not supported,E@0.7 keeps; E@0.8 keeps; E@0.9 keeps; E@0.95 keeps; Ex3@0.7 keeps; Ex3@0.8 keeps; Ex3@0.9 unclear; Ex3@0.95 breaks
+H2,No free lunch: at equal wrong-repair rate E costs no more,interpolated cost difference interval includes 0 or is below 0,supported,"Ex2 supported -0.07 [-0.12, -0.03] s (1 pts); Ex3 not comparable -- [--, --] s (0 pts)"
+H3,The promise gap grows with calibration error,rho > 0 with bootstrap interval excluding 0,not supported,"rho -0.10 [-0.60, 0.45] over 16 points"
+H4,Jev typed probabilities are better calibrated than verbalised ones,pre-registered on the work-plan deck,not run: needs a model API key (DESIGN 11),"Jev was not available; arms C and D on substitute models are exploratory (DEVIATIONS 21, 23)"

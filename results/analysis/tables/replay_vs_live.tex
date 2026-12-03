@@ -1,0 +1,33 @@
+\begin{tabular}{llrrrrrrr}
+\toprule
+arm & fault\_id & live\_mean & replay\_mean & replay\_lo & replay\_hi & inside & n\_live & n\_replay \\
+\midrule
+A & dns\_service\_down & 61.30 & 51.66 & 51.63 & 51.70 & no & 2 & 60 \\
+B & dns\_service\_down & 63.15 & 53.70 & 53.65 & 53.75 & no & 2 & 60 \\
+E & dns\_service\_down & 63.39 & 53.70 & 53.65 & 53.75 & no & 2 & 60 \\
+A & host\_incorrect\_dns & 38.84 & 16.21 & 16.17 & 16.26 & no & 2 & 60 \\
+B & host\_incorrect\_dns & 40.69 & 18.10 & 18.05 & 18.15 & no & 2 & 60 \\
+E & host\_incorrect\_dns & 41.20 & 18.10 & 18.05 & 18.15 & no & 2 & 60 \\
+A & dns\_lookup\_latency & 77.65 & 24.21 & 23.58 & 24.84 & no & 2 & 60 \\
+B & dns\_lookup\_latency & 69.25 & 15.99 & 15.38 & 16.62 & no & 2 & 60 \\
+E & dns\_lookup\_latency & 68.99 & 15.99 & 15.38 & 16.62 & no & 2 & 60 \\
+A & netem\_random\_loss & 395.36 & 150.72 & 141.25 & 159.89 & no & 2 & 60 \\
+B & netem\_random\_loss & 1561.94 & 125.35 & 116.34 & 134.06 & no & 2 & 60 \\
+E & netem\_random\_loss & 363.79 & 125.35 & 116.34 & 134.06 & no & 2 & 60 \\
+A & link\_packet\_corruption & 312.76 & 205.84 & 189.20 & 225.11 & no & 2 & 40 \\
+B & link\_packet\_corruption & 243.40 & 557.64 & 332.68 & 783.37 & no & 2 & 40 \\
+E & link\_packet\_corruption & 273.76 & 159.73 & 157.30 & 162.15 & no & 2 & 40 \\
+A & ospf\_neighbor\_missing & 125.91 & 53.34 & 50.55 & 56.51 & no & 2 & 60 \\
+B & ospf\_neighbor\_missing & 71.06 & 285.41 & 135.85 & 437.09 & no & 2 & 60 \\
+E & ospf\_neighbor\_missing & 131.31 & 50.90 & 48.11 & 54.00 & no & 2 & 60 \\
+A & host\_incorrect\_gateway & 36.05 & 16.28 & 16.23 & 16.33 & no & 2 & 60 \\
+B & host\_incorrect\_gateway & 32.44 & 12.78 & 12.74 & 12.83 & no & 2 & 60 \\
+E & host\_incorrect\_gateway & 32.58 & 12.78 & 12.74 & 12.83 & no & 2 & 60 \\
+A & link\_capacity\_bottleneck & 316.52 & 250.58 & 229.48 & 273.24 & no & 2 & 60 \\
+B & link\_capacity\_bottleneck & 249.35 & 763.28 & 529.25 & 1012.48 & no & 2 & 60 \\
+E & link\_capacity\_bottleneck & 248.82 & 224.92 & 203.81 & 247.59 & no & 2 & 60 \\
+A & incast\_traffic\_network\_limitation & 194.73 & 117.87 & 117.67 & 118.07 & no & 2 & 60 \\
+B & incast\_traffic\_network\_limitation & 188.04 & 109.30 & 109.14 & 109.44 & no & 2 & 60 \\
+E & incast\_traffic\_network\_limitation & 187.29 & 109.30 & 109.14 & 109.44 & no & 2 & 60 \\
+\bottomrule
+\end{tabular}
