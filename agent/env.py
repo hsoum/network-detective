@@ -15,6 +15,7 @@ from cost.model import load_json                                 # calibration f
 
 log = logging.getLogger("agent.env")                        # module logger
 REPAIR_PREFIX = "repair_"                                   # repair actions are named repair_<fault_id>
+MEASURE_RETRY_PAUSE_S = 5.0                                 # live: wait this long before the one retry of a measurement that could not run
 
 
 class Environment(Protocol):                                # what the agent may do to the network
@@ -152,13 +153,15 @@ def settle_waits(model) -> dict[str, float]:                         # cost mode
 class LiveEnv:                                              # one real incident in a running lab
     """Drives the real lab: tests and repairs run on the NIKA session, time is the wall clock since injection. UNVERIFIED live."""
 
-    def __init__(self, lab, gt, settle_s_by_repair: dict[str, float], calibration: dict | None = None, ticket=None):  # lab session, ground truth, settling waits, optional calibration and ticket
+    def __init__(self, lab, gt, settle_s_by_repair: dict[str, float], calibration: dict | None = None, ticket=None, retry_pause_s: float = MEASURE_RETRY_PAUSE_S):  # lab session, ground truth, settling waits, optional calibration and ticket, pause before a measurement retry
         self.lab, self.gt = lab, gt                                                                     # the session and the fault we really injected
         self.settle_s = settle_s_by_repair                                                              # repair fault id -> seconds to wait before verifying (T_settle)
         self._cal = calibration                                                                         # calibration dict for verify and clean-up estimates, or None
         self._ticket = ticket                                                                           # UserCheck of the complaint, fetched on first use when not given
         self._n_users: int | None = None                                                                # measured once, before any repair
         self._last = (0.0, 0.0)                                                                         # (verify seconds, clean-up seconds) of the latest repair
+        self._retry_pause_s = float(retry_pause_s)                                                      # seconds to wait before the one retry of a failed measurement
+        self.measurement_retries: list[dict] = []                                                       # failed measurements of this incident: tool and reason, in order
 
     def tools(self) -> list[str]:                                         # tool names of the frozen catalogue
         """Every tool of the frozen catalogue."""
@@ -183,7 +186,7 @@ class LiveEnv:                                              # one real incident 
     def n_users(self) -> int:                                                                # users affected
         """PCs whose user check is not ok right now (call before the first repair)."""
         if self._n_users is None:                                                            # measure once
-            self._n_users = int(importlib.import_module("faults.inject").n_users(self.lab))  # live user checks
+            self._n_users = int(importlib.import_module("faults.inject").n_users(self.lab, self._ticket_check()))  # live checks; the ticket PC counts as hurt
         return self._n_users                                                                 # cached
 
     def elapsed(self) -> float:                             # seconds since injection
@@ -191,9 +194,16 @@ class LiveEnv:                                              # one real incident 
         return time.time() - self.gt.injected_at            # real time
 
     def run_tool(self, tool: str) -> ToolResult:             # tool name -> measured result
-        """Run one diagnostic test on the lab."""
+        """Run one diagnostic test on the lab; a measurement that could not run is retried once, then raised (lab.ExecFailure)."""
         run = importlib.import_module("tools.run").run_tool  # imported lazily
-        return run(self.lab, tool, self.gt.ticket_pc)        # timed, parsed, counted
+        failure = importlib.import_module("lab").ExecFailure  # what run_tool raises when the command did not run (tools.run.MeasurementError is one)
+        try:                                                 # a failed measurement is not an observation of the network
+            return run(self.lab, tool, self.gt.ticket_pc)    # timed, parsed, counted
+        except failure as exc:                               # docker or the shell failed, not the network
+            self.measurement_retries.append({"tool": tool, "reason": str(getattr(exc, "reason", exc))})  # keep it for the experiment's report
+            log.warning("WARNING: measurement of %s failed (%s); retrying once", tool, exc)  # say so
+            time.sleep(self._retry_pause_s)                  # a command killed at its budget may still be running in the host
+        return run(self.lab, tool, self.gt.ticket_pc)        # the one retry; a second failure is raised and ends the incident
 
     def repair(self, fault_id: str) -> RepairResult:                                                    # fault id -> repair result
         """Apply the repair for fault_id, waiting its calibrated settling time before the single verification."""
@@ -211,7 +221,7 @@ class LiveEnv:                                              # one real incident 
             if known is None:                                                                           # no evidence
                 log.warning("WARNING: repair of %s caused new failures but the calibration has no clean-up time; charging 0", fault_id)  # say so
             cleanup = float(known or 0.0)                                                               # seconds
-        self._last = (verify_s, cleanup)                                                                # reported through last_repair_timing()
+        self._last = (verify_s, cleanup)                                                                # reported through last_repair_timing(); the clean-up is an estimate, no clean-up is run here
         return result                                                                                   # as the repair package returned it
 
     def last_repair_timing(self) -> tuple[float, float]:    # no arguments -> (verify seconds, clean-up seconds)

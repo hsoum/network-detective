@@ -80,6 +80,78 @@ def paired_diff(df: pd.DataFrame, arm_x: str, arm_y: str, tau, metric: str = "co
     return {"mean_diff": mean, "lo": lo, "hi": hi, "n_pairs": len(common), "n_dropped": n_dropped, "wilcoxon_p": p}  # the result
 
 
+def _per_instance(df: pd.DataFrame, arm: str, tau, metric: str) -> pd.Series:  # table, arm, threshold -> mean metric per bank instance
+    """Mean of the metric over the replays of each bank instance for one arm and threshold."""
+    d = _with_tau(df)                                                    # text thresholds
+    d = d[(d["tau"] == tau_text(tau)) & (d["arm"] == arm)]               # this point only
+    return _num(d[metric]).groupby(d["instance_id"]).mean()              # one mean per instance
+
+
+def clustered_arm_mean(df: pd.DataFrame, arm: str, tau, metric: str = "cost_total_s",  # table, arm, threshold, column
+                       n_boot: int = DEFAULT_N_BOOT, seed: int = DEFAULT_SEED) -> dict:  # -> cluster bootstrap of the arm mean
+    """Mean cost with an interval from resampling whole bank instances (all replays of a drawn instance go together)."""
+    nan = float("nan")                                                   # shorthand
+    if "instance_id" not in df.columns:                                  # no cluster information
+        return {"n": 0, "n_instances": 0, "cost_mean": nan, "lo": nan, "hi": nan}  # nothing to cluster
+    d = _with_tau(df)                                                    # text thresholds
+    d = d[(d["tau"] == tau_text(tau)) & (d["arm"] == arm)]               # this point only
+    means = _per_instance(df, arm, tau, metric)                          # one mean per instance
+    _, lo, hi = bootstrap_mean_ci(means.to_numpy(dtype=float), n_boot, seed)  # resample instances, same seed convention
+    return {"n": len(d), "n_instances": int(means.notna().sum()), "cost_mean": float(_num(d[metric]).mean()), "lo": lo, "hi": hi}  # replay-pooled mean, clustered interval
+
+
+TIE_TOLERANCE_S = 0.05                                                   # a per-instance mean difference below this is measured agent CPU time noise, counted as a tie
+
+
+def clustered_paired_diff(df: pd.DataFrame, arm_x: str, arm_y: str, tau, metric: str = "cost_total_s",  # table, two arms, threshold, column
+                          n_boot: int = DEFAULT_N_BOOT, seed: int = DEFAULT_SEED) -> dict:  # -> clustered summary of x minus y
+    """Mean of per-instance mean differences (x minus y, paired on seed inside each instance) with a cluster bootstrap, sign count and Wilcoxon p on the instance means."""
+    nan = float("nan")                                                   # shorthand
+    empty = {"mean_diff": nan, "lo": nan, "hi": nan, "n_instances": 0, "n_favour_x": 0, "n_favour_y": 0, "n_ties": 0, "wilcoxon_p": nan, "instance_diffs": []}  # nothing to report
+    if "instance_id" not in df.columns:                                  # no cluster information
+        return empty                                                     # cannot cluster
+    d = _with_tau(df)                                                    # text thresholds
+    d = d[d["tau"] == tau_text(tau)].assign(_v=lambda t: _num(t[metric]))  # only this threshold, numeric metric
+    x = d[d["arm"] == arm_x].groupby("seed")["_v"].mean()                # arm x by seed
+    y = d[d["arm"] == arm_y].groupby("seed")["_v"].mean()                # arm y by seed
+    common = sorted(set(x.index) & set(y.index))                         # seeds present in both
+    if not common:                                                       # nothing paired
+        return empty                                                     # nothing to report
+    inst = d.drop_duplicates("seed").set_index("seed")["instance_id"]    # instance of each seed
+    diff = pd.Series((x.loc[common] - y.loc[common]).to_numpy(dtype=float), index=common)  # x minus y per seed
+    per = diff.groupby(inst.loc[common].to_numpy()).mean().dropna()      # mean difference of each instance
+    arr = per.to_numpy(dtype=float)                                      # one value per instance
+    if arr.size == 0:                                                    # all missing
+        return empty                                                     # nothing to report
+    mean, lo, hi = bootstrap_mean_ci(arr, n_boot, seed)                  # resample instances
+    signed = np.where(np.abs(arr) < TIE_TOLERANCE_S, 0.0, arr)           # differences inside the timing noise decide nothing
+    if np.all(signed == 0):                                              # identical arms: scipy cannot test this
+        p = 1.0                                                          # no evidence of a difference
+    else:                                                                # the usual case
+        try:                                                             # the test may refuse very small samples
+            p = float(sp_stats.wilcoxon(signed).pvalue)                  # two-sided signed-rank p-value on instance means, ties dropped
+        except ValueError:                                               # not testable
+            p = nan                                                      # undefined
+    return {"mean_diff": mean, "lo": lo, "hi": hi, "n_instances": int(arr.size), "n_favour_x": int((signed < 0).sum()), "n_favour_y": int((signed > 0).sum()),  # sign counts: x favoured when it is cheaper
+            "n_ties": int((signed == 0).sum()), "tie_tolerance_s": TIE_TOLERANCE_S, "wilcoxon_p": p, "instance_diffs": [float(v) for v in arr]}  # ties and the per-instance values
+
+
+def clustered_planned(df: pd.DataFrame, tau, n_boot: int = DEFAULT_N_BOOT, seed: int = DEFAULT_SEED) -> list[dict]:  # table, threshold -> clustered comparisons
+    """The same comparisons as planned_comparisons, resampling instances, with Holm-adjusted Wilcoxon p-values."""
+    if len(df) == 0:                                                     # nothing to compare
+        return []                                                        # empty list
+    d = _with_tau(df)                                                    # text thresholds
+    present = set(d[d["tau"] == tau_text(tau)]["arm"])                   # arms that have rows at this tau
+    out = []                                                             # reported comparisons
+    for name, ax, ay in PLANNED + [("D vs C", "D", "C")]:                # same candidate list as the registered analysis
+        if ax in present and ay in present:                              # both arms exist
+            out.append({"name": name, "arm_x": ax, "arm_y": ay, **clustered_paired_diff(df, ax, ay, tau, n_boot=n_boot, seed=seed)})  # clustered statistics
+    adjusted = holm({c["name"]: c["wilcoxon_p"] for c in out})           # Holm over the reported family
+    for c in out:                                                        # attach adjusted values
+        c["p_holm"] = adjusted[c["name"]]                                # adjusted p
+    return out                                                           # the list
+
+
 def holm(pvalues: dict) -> dict:                                         # {name: p} -> {name: adjusted p}
     """Holm step-down adjustment; NaN p-values are kept as NaN and not counted."""
     valid = {k: p for k, p in pvalues.items() if not np.isnan(p)}        # testable hypotheses

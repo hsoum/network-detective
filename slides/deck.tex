@@ -7,6 +7,8 @@
 \usepackage[utf8]{inputenc}
 \usepackage{booktabs,tabularx}
 \graphicspath{{../results/analysis/figures/}}          % figures written by `python -m analysis`
+\newcommand{\ntests}{1,159}                              % tests passed (uv run pytest tests -q, 2026-12-05; 3 skipped, 1 expected failure, 17 live tests deselected)
+\newcommand{\ndev}{32}                                  % recorded deviations (docs/DEVIATIONS.md)
 \newcommand{\tab}[1]{\input{../report/tables/#1}}      % tables written by `report/make_tables.py`
 \setbeamertemplate{frame numbering}[fraction]          % slide number / total, to keep time
 \metroset{block=fill,sectionpage=none}                 % no separate section pages: fewer clicks in 12 minutes
@@ -42,7 +44,7 @@
       \item 60 fault instances observed, 5 runs of every tool on each.
       \item 147 repair attempts measured, right and wrong.
       \item 15,600 replayed incidents, 54 live incidents.
-      \item 897 automated tests; 22 recorded deviations from the plan.
+      \item \ntests{} automated tests pass; \ndev{} recorded deviations from the plan.
     \end{itemize}
     \column{0.42\linewidth}
     \begin{block}{Cost of one incident, in seconds}
@@ -114,22 +116,35 @@
 
 \begin{frame}{Cost per arm}
   \centering
-  \includegraphics[height=0.40\textheight]{cost_by_arm}
+  \includegraphics[height=0.31\textheight]{cost_by_arm}
 
-  \tiny
-  \tab{arms}
+  {\scriptsize C-qwen, D-kev and D-logprob in the figure are exploratory language-model arms (backup slide).\par}
+  \footnotesize
+  % values: results/analysis/tables/arm_summary.csv, tau = 0.9, 520 replays per arm
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Arm & Cost (s) [95\% CI] & Tests & Wrong / 100 & First correct & Restored \\
+    \midrule
+    A & 97.4 [89.6, 105.2] & 5.24 & 5.1 & 94.6\% & 100.0\% \\
+    B & 205.4 [163.3, 249.2] & 1.68 & 6.3 & 93.7\% & 93.5\% \\
+    E & 85.6 [78.9, 92.3] & 1.83 & 2.4 & 97.5\% & 100.0\% \\
+    E$\times$0.5 & 91.3 [84.2, 98.2] & 3.13 & 2.2 & 97.7\% & 100.0\% \\
+    E$\times$2 & 89.9 [82.8, 96.9] & 1.67 & 8.9 & 90.2\% & 100.0\% \\
+    E$\times$3 & 90.5 [83.2, 97.8] & 1.50 & 12.0 & 90.2\% & 100.0\% \\
+    \bottomrule
+  \end{tabular}
 \end{frame}
 
-\begin{frame}{The Bayesian agent is cheaper and safer than the fixed order}
+\begin{frame}{The Bayesian agent against the fixed order and the tree}
   \begin{columns}[T]
     \column{0.5\linewidth}
     \includegraphics[width=\linewidth]{safety_vs_cost}
     \column{0.48\linewidth}
     \begin{itemize}
-      \item E against A: 11.6 s cheaper per incident, interval [9.9, 13.5].
+      \item E against A: 11.8 s cheaper per incident, interval [10.1, 13.7]; E cheaper on 20 of 26 instances.
       \item 65\% fewer tests (1.83 against 5.24).
       \item 2.4 wrong repairs per 100, against 5.1.
-      \item E against the tree B: 120 s cheaper on average, but only because B escalates 6.5\% of incidents. On six of nine faults they cost the same.
+      \item E against the tree B: same decisions on 19 of 26 instances; the 120 s gap comes from the other 7 (B escalates 6.5\% of incidents).
     \end{itemize}
   \end{columns}
 \end{frame}
@@ -146,14 +161,14 @@
       H1 \; calibration keeps the promise $1-\tau$ & not supported \\
       H2 \; no free lunch at equal safety & supported (one point) \\
       H3 \; gap grows with calibration error & not supported \\
-      H4 \; typed against written probabilities & not run as registered \\
+      H4 \; typed against written probabilities & not run (Jev unavailable) \\
       \bottomrule
     \end{tabular}
   \end{columns}
   \small
   \begin{itemize}
     \item E keeps the promise at every threshold. The over-confident E$\times$3 breaks it clearly only at $\tau = 0.95$ (12\% wrong against 5\% promised).
-    \item Two of our four predictions were not supported; we report them as findings.
+    \item Two of our four tested predictions were not supported; we report them as findings. H4 was not run.
   \end{itemize}
 \end{frame}
 
@@ -165,7 +180,8 @@
     \small
     \begin{itemize}
       \item Same order live and in replay: E, then A, then B.
-      \item Live costs are higher: 157 s against 83 s for E.
+      % live mean of E (18 incidents, results/incidents_live.csv) against its replay mean (520, arm_summary.csv), as in report/FACTS.md 6.5
+      \item Live costs are higher: 157 s against 86 s in replay for E.
       \item Tests and repairs agree; the gap is in the outage time, part of it time spent by our own checks.
       \item Replay compares arms; it does not predict absolute cost.
     \end{itemize}
@@ -186,24 +202,38 @@
   \end{itemize}
 \end{frame}
 
-\begin{frame}{Limits and conclusion}
-  \begin{columns}[T]
-    \column{0.5\linewidth}
-    \textbf{Limits}
+\begin{frame}{Limits and what we corrected}
+  \begin{itemize}
+    \item Results describe one recorded bench: 26 scoring instances, 20 replays each.
+    \item E against E$\times$3: not distinguishable per instance (interval $-12.4$ to $+0.1$ s).
+    \item Live check is small (54 incidents) and costs more than replay: E 157 s live, 86 s in replay.
+    \item ``Restored'' means the ticket user's service works, not the whole network.
+    \item After a failed repair, replay keeps the first observations: 2.6\% of replays; E against A unaffected, the size of E against B is not.
+  \end{itemize}
+  \begin{block}{Corrected on 5 December (deviations 27 to 29, 32)}
+    \small
     \begin{itemize}
-      \item One emulated network, 26 scoring instances.
-      \item Escalation time and operator rate are assumed.
-      \item Two weak packet-corruption faults were invisible to the user checks.
-      \item No cost comparison with published agents: they report accuracy, not cost.
+      \item Intermittent faults recorded 0 affected users: now at least 1; every arm costs about 3 s more, ranking unchanged.
+      \item The clean-up after a bad repair is an estimated charge, not an executed rollback.
+      % live check: results/live_check_20261205/incidents_live.csv, docs/DEVIATIONS.md entry 32
+      \item A command that did not run is not an observation. Live re-check: 12 of 12 restored.
     \end{itemize}
-    \column{0.48\linewidth}
-    \textbf{Conclusion}
-    \begin{itemize}
-      \item Choosing tests by information per second of cost restores service more cheaply than a fixed order, with fewer wrong repairs.
-      \item A calibrated belief kept the safety promise at every threshold.
-      \item Code, data and every deviation are in the repository.
-    \end{itemize}
-  \end{columns}
+  \end{block}
+\end{frame}
+
+\begin{frame}{Conclusion}
+  \begin{itemize}
+    \item Choosing tests by information per second of cost restores service more cheaply than a fixed order, with fewer wrong repairs.
+    \item Against the decision tree the gain comes from 7 of 26 instances.
+    \item A calibrated belief kept the safety promise at every threshold.
+    \item Code, data and every deviation are in the repository.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Demo}
+  \centering
+  \texttt{uv run python -m demo.serve}\\[1ex]
+  \texttt{demo/index.html}
 \end{frame}
 
 \begin{frame}[standout]
@@ -217,26 +247,39 @@
   \footnotesize
   \begin{tabular}{@{}lrrrr@{}}
     \toprule
-    Arm, $\tau = 0.9$ & Cost (s) & Tests & Repairs right & Escalated \\
+    Arm, $\tau = 0.9$ & Cost (s) & Tests & First repair right & Escalated \\
     \midrule
-    E, exact Bayes (520 incidents) & 82.8 & 1.83 & 97.5\% & 0\% \\
-    Qwen2.5-7B, written probabilities (520) & 1,333.4 & 7.99 & 29.8\% & 62.1\% \\
-    Qwen2.5-7B, letter probability (520) & 1,071.1 & 1.16 & 30.2\% & 49.8\% \\
-    Kev-0.8B, typed probabilities (520) & 2,235.8 & 20.00 & no repair & 100\% \\
-    Sonnet 5.5, written probabilities (26) & 894.9 & 9.12 & 16 of 16 & 10 of 26 \\
-    Haiku 5.5, written probabilities (26) & 1,074.5 & 10.19 & 14 of 14 & 12 of 26 \\
+    E, exact Bayes (520 incidents) & 85.6 & 1.83 & 97.5\% & 0\% \\
+    Qwen2.5-7B, written probabilities (520) & 1,361.6 & 7.99 & 29.8\% & 62.1\% \\
+    Qwen2.5-7B, letter probability (520) & 1,104.3 & 1.16 & 30.2\% & 49.8\% \\
+    Kev-0.8B, typed probabilities (520) & 2,271.5 & 20.00 & no repair & 100\% \\
+    Sonnet 5.5, written probabilities (26) & 936.3 & 9.12 & 16 of 16 & 10 of 26 \\
+    Haiku 5.5, written probabilities (26) & 1,115.4 & 10.19 & 14 of 14 & 12 of 26 \\
     \bottomrule
   \end{tabular}
   \begin{itemize}
     \item Small open model: sure and wrong. Vendor models and Kev: careful, then stuck at the threshold.
-    \item Haiku 5.5 at $\tau = 0.8$: 154.5 s, every incident restored, 3 wrong repairs in 30.
+    \item Haiku 5.5 at $\tau = 0.8$: 159.2 s, every incident restored, 3 wrong repairs in 30.
     \item Not the registered test of H4: other models, and a sample of 26 for the vendor models.
   \end{itemize}
 \end{frame}
 
-\begin{frame}{Backup: planned comparisons}
-  \small
-  \tab{comparisons}
+\begin{frame}{Backup: planned comparisons, $\tau = 0.9$}
+  \footnotesize
+  % replay level: results/analysis/tables/planned_comparisons.csv; instance level: clustered_comparisons.csv
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    & Replay level (520 pairs) & Instance level (26) & Favour E / A or B / ties \\
+    \midrule
+    E $-$ A & $-$11.8 [$-$13.7, $-$10.1] & $-$11.8 [$-$18.0, $-$6.6] & 20 / 6 / 0 \\
+    E $-$ B & $-$119.8 [$-$160.0, $-$81.4] & $-$119.8 [$-$212.2, $-$41.6] & 7 / 0 / 19 \\
+    E $-$ E$\times$3 & $-$4.9 [$-$7.2, $-$2.8] & $-$4.9 [$-$12.4, $+$0.1] & 4 / 9 / 13 \\
+    E $-$ E$\times$0.5 & $-$5.7 [$-$6.4, $-$5.1] & $-$5.7 [$-$8.3, $-$3.8] & 26 / 0 / 0 \\
+    \bottomrule
+  \end{tabular}
+  \begin{itemize}
+    \item Instance level: paired on seed, averaged per instance, bootstrapped over instances (exploratory).
+  \end{itemize}
 \end{frame}
 
 \begin{frame}{Backup: cost per fault}

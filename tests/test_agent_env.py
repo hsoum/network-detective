@@ -1,5 +1,6 @@
 """Environments: ReplayEnv determinism, draws without replacement, clock; LiveEnv wiring against stub modules (no docker)."""
 
+import importlib                                                                      # the real lab module, for its error class
 import sys                                                                            # stub modules go into sys.modules
 import time                                                                           # the live clock
 import types                                                                          # build stub modules
@@ -184,7 +185,7 @@ def install_stubs(monkeypatch, calls: list):                                    
     def ticket(lab, pc, tries=5, gap_s=2.0):                                                            # faults.inject.ticket
         calls.append(("ticket", lab, pc))                                                               # log
         return SimpleNamespace(label="dns_fail", output="inet_ok\n;; connection refused\n---\ncode=000")  # a UserCheck-like object
-    def n_users(lab):                                                                                   # faults.inject.n_users
+    def n_users(lab, seen=None):                                                                        # faults.inject.n_users(lab, seen)
         calls.append(("n_users", lab))                                                                  # log
         return 2                                                                                        # two PCs affected
     for name, attrs in (("tools.run", {"run_tool": run_tool}), ("tools.catalog", {"TOOL_NAMES": ("dig_name", "ping_web")}),  # stub modules
@@ -245,3 +246,51 @@ def test_settle_waits_come_from_the_calibration(world):                         
     model = make_model(world)                                                                           # cost model with the world's calibration
     waits = settle_waits(model)                                                                         # what LiveEnv needs
     assert set(waits) == set(MUST_FAULTS) and all(waits[f] == world["calibration_dict"]["t_settle_s"][f] > 0.0 for f in MUST_FAULTS)  # one wait per repair
+
+
+def test_live_n_users_passes_the_ticket_so_a_visible_intermittent_incident_is_not_zero(monkeypatch):    # the ticket check counts without a second check
+    calls = []                                                                                          # what the stubs saw
+    install_stubs(monkeypatch, calls)                                                                   # replace the packages
+    seen = []                                                                                           # second arguments the stub received
+    def n_users(lab, seen_check=None):                                                                  # faults.inject.n_users(lab, seen)
+        seen.append(seen_check)                                                                         # log it
+        return 1 if seen_check is not None else 0                                                       # without the ticket an intermittent fault may look healthy
+    sys.modules["faults.inject"].n_users = n_users                                                      # swap the stub
+    live = LiveEnv("LAB", GT, {"dns_service_down": 12.0})                                               # no ticket given: it is fetched
+    assert live.n_users() == 1 and seen[0] is not None and seen[0].label == "dns_fail"                  # the ticket was passed
+
+
+def failed_exec(tool="dig_name"):                                                                   # a failed docker exec, as tools.run.run_tool raises it
+    """The error of a measurement that could not run (tools.run.MeasurementError is a lab.ExecFailure)."""
+    lab = importlib.import_module("lab")                                                            # the real module: only records and the error class are used
+    return lab.ExecFailure(lab.ExecResult("pc_1_1_1_1", "dig web99.local", "", 15.0, -1, True), f"{tool}: docker exec timed out")# killed at its budget
+
+
+def test_live_run_tool_retries_a_failed_measurement_once_and_records_it(monkeypatch):               # one failed exec is not an observation and not the end
+    calls = []                                                                                      # what the stubs saw
+    install_stubs(monkeypatch, calls)                                                               # replace the packages
+    good, left = sys.modules["tools.run"].run_tool, [failed_exec()]                                 # the working stub, and one failure to serve first
+    def flaky(lab, tool, pc):                                                                       # tools.run.run_tool that fails once
+        if left:                                                                                    # the first call
+            calls.append(("failed", tool))                                                          # log it
+            raise left.pop()                                                                        # the measurement could not run
+        return good(lab, tool, pc)                                                                  # the second call measures
+    sys.modules["tools.run"].run_tool = flaky                                                       # swap the stub
+    live = LiveEnv("LAB", GT, {}, retry_pause_s=0.0)                                                # no pause in the test
+    assert live.run_tool("dig_name").label == "ok"                                                  # the second measurement is the answer
+    assert [c[0] for c in calls] == ["failed", "run_tool"]                                          # exactly one retry
+    assert len(live.measurement_retries) == 1 and live.measurement_retries[0]["tool"] == "dig_name" # recorded on the environment
+    assert "timed out" in live.measurement_retries[0]["reason"]                                     # with the reason
+
+
+def test_live_run_tool_raises_when_the_retry_fails_too(monkeypatch):                                # two failures: the incident cannot be measured
+    calls = []                                                                                      # what the stubs saw
+    install_stubs(monkeypatch, calls)                                                               # replace the packages
+    def dead(lab, tool, pc):                                                                        # tools.run.run_tool that never works
+        calls.append(("failed", tool))                                                              # log it
+        raise failed_exec(tool)                                                                     # the measurement could not run
+    sys.modules["tools.run"].run_tool = dead                                                        # swap the stub
+    live = LiveEnv("LAB", GT, {}, retry_pause_s=0.0)                                                # no pause in the test
+    with pytest.raises(importlib.import_module("lab").ExecFailure):                                 # no ToolResult is made up
+        live.run_tool("ping_web")                                                                   # ask
+    assert len(calls) == 2                                                                          # one try and one retry, no more

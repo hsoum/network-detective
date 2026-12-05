@@ -10,6 +10,10 @@ DROP_NOISE = 10                                                      # a healthy
 CSUM_COUNTERS = ("IpInHdrErrors", "IcmpInErrors", "IcmpInCsumErrors", "TcpInCsumErrors", "UdpInCsumErrors")  # nstat counters a corrupted frame increments
 
 
+class Unreadable(ValueError):                                        # raised instead of a label when the text does not hold what "ok" needs
+    """The output lacks the lines a label needs, and the tool's label set has no catch-all label to say so."""
+
+
 def sections(output: str) -> dict[str, str]:                         # split a multi-host output at its "== host" header lines
     """Split a multi-host output at its '== host' header lines."""
     blocks: dict[str, list[str]] = {}                                # host -> its lines, in first-seen order
@@ -61,9 +65,11 @@ def parse_resolv_conf(output: str, ticket_pc: str) -> str:           # ok | wron
 
 def parse_curl(output: str, ticket_pc: str) -> str:                  # ok | no_address | dns_fail | connect_fail | dns_slow | slow (labels of lab.UserCheck)
     """Label for curl_web (the labels of lab.UserCheck)."""
+    vals = dict(re.findall(r"\b(code|dns|conn|total)=(\S+)", output))  # curl's -w fields
+    if "code" not in vals:                                           # curl's -w line is printed even when curl fails: without it the command did not run
+        raise Unreadable("curl_web: no code= field")                 # neither a page nor a failed page, and not a lost address either
     if "inet_ok" not in output:                                      # the PC has no IPv4 address: nothing else matters
         return "no_address"                                          # the DHCP lease is gone
-    vals = dict(re.findall(r"\b(code|dns|conn|total)=(\S+)", output))  # curl's -w fields
     code = vals.get("code", "000")                                   # HTTP status, 000 when curl got none
     t_dns, t_total = float(vals.get("dns", 0) or 0), float(vals.get("total", 0) or 0)  # seconds to resolve, seconds for the whole page
     if code == "000":                                                # no HTTP answer at all
@@ -123,6 +129,8 @@ def parse_nstat(output: str, ticket_pc: str) -> str:                 # ok | csum
     counters = {name: int(v) for name, v in re.findall(r"^([A-Z]\w+)\s+(\d+)\s+[\d.]+\s*$", output, re.M)}  # nstat lines: name, delta, rate
     if sum(counters.get(name, 0) for name in CSUM_COUNTERS) > 0:     # corrupted frames reached this PC and failed their checksums
         return "csum_errors"                                         # corruption, not plain loss
+    if not all(name in counters for name in CSUM_COUNTERS):          # nstat -z prints every counter asked for, zeros included
+        raise Unreadable("nstat_pc: error counters missing")         # without them a clean ping says nothing about corruption
     stats = ping_stats(output)                                       # the burst's own summary
     if stats is None or stats[1] == 0:                               # nothing came back at all
         return "unreachable"                                         # no route
@@ -172,6 +180,10 @@ def parse_link_counters(output: str, ticket_pc: str) -> str:         # ok | erro
         errors = n[2] + n[4] + (n[5] if direction == "TX" else 0)    # errors, plus missed (RX) or carrier and collisions (TX); RX mcast is normal traffic
         if errors > 0 or n[3] >= DROP_NOISE:                         # any error, or more than a stray drop or two
             return "errors"                                          # the counters show trouble
+    blocks = sections(output)                                        # one block per path router
+    for router in lab.path_routers(ticket_pc):                       # "ok" needs the counters of every router on the path
+        if not any(iface != "lo" for iface, _, _ in interface_counters(blocks.get(router, ""))):  # no link counters read for this router
+            raise Unreadable(f"link_counters_path: no interface counters for {router}")  # silence is not a healthy link
     return "ok"                                                      # silent counters, as expected on veth links
 
 
@@ -183,9 +195,15 @@ def parse_tc(output: str, ticket_pc: str) -> str:                    # ok | dns_
         """True when the host carries a qdisc other than the container default."""
         return any(k not in HEALTHY_QDISCS for k in re.findall(r"^qdisc (\S+)", text, re.M))  # netem, tbf, htb ...
 
-    if shaped(blocks.get("dns_server", "")):                         # delay on the resolver host
+    def listed(host: str) -> str:                                    # the host's block, which must show at least one qdisc
+        """The host's block; Unreadable when it lists no qdisc at all."""
+        if not re.search(r"^qdisc \S+", blocks.get(host, ""), re.M):  # tc always lists the root qdisc of an existing interface
+            raise Unreadable(f"tc_services: no qdisc line for {host}")  # nothing listed is not "nothing wrong"
+        return blocks[host]                                          # the text to judge
+
+    if shaped(listed("dns_server")):                                 # delay on the resolver host
         return "dns_delay"                                           # DNS answers are held back
-    return "lb_shaping" if shaped(blocks.get("load_balancer", "")) else "ok"  # shaping on the web front, or nothing
+    return "lb_shaping" if shaped(listed("load_balancer")) else "ok"  # shaping on the web front, or nothing
 
 
 def parse_named(output: str, ticket_pc: str) -> str:                 # ok | down
@@ -203,5 +221,5 @@ PARSERS = {                                                          # tool name
 
 
 def parse(tool: str, output: str, ticket_pc: str) -> str:            # label in catalog.LABELS[tool]
-    """The outcome label of one tool's raw output (the label is in catalog.LABELS[tool])."""
+    """The outcome label of one tool's raw output (the label is in catalog.LABELS[tool]); Unreadable when the text cannot carry one."""
     return PARSERS[tool](output, ticket_pc)                          # KeyError on an unknown tool: fail loudly

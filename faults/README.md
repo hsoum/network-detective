@@ -42,7 +42,8 @@ from faults.reset import reset, fresh_session            # reset(lab, gt | None)
 * `ticket(lab, pc)` is the first abnormal user check out of up to 5, 2 s apart; `None` means the fault is invisible.
 * `n_users(lab)` counts the PCs whose user check fails now. `n_users(lab, ticket)` also counts the ticket PC without
   asking it again. Use it when you have a ticket: an intermittent fault (random loss) can look fine on the next look,
-  and the plain call then says 0 users for an incident that produced a ticket (it did, on `netem_random_loss` 10 %).
+  and the plain call then says 0 users for an incident that produced a ticket (it did, on `netem_random_loss` 10 %). The E1 campaign and the live environment call it with the ticket since 2026-12-05, so a visible incident has at least 1 user
+  (DEVIATIONS 27); three bank instances recorded before that carry a corrected line.
 * `reset(lab, gt)` reverses the fault named in `gt`, restarts `dhcrelay` on both distribution routers, then polls until
   `lab.probe()` is all True (about 90 s at most; the slow user checks run only once the cheap items pass, so the time to
   heal is measured to a few seconds). `gt=None` runs every reversal that finds something. If the targeted reversal is not
@@ -102,6 +103,10 @@ both splits; (4) level pairs least used, so a PC is not always tied to the same 
 (counts differ by at most one); over a fault's six instances every PC and place appears 3 times and every severity twice (three times
 for a two-level severity); both places of each PC are used; no combination is repeated while an unused one exists. `plan` prints it.
 
-RESULTS_PLACEHOLDER
+**Acceptance test result** (`results/faults_selftest.csv`, 27 rows = 9 faults x 3, session 20261014-155416-7f94b1): every fault injected, visible to the
+user check, still visible after 30 s and reset to a healthy network in 3 of 3 runs. `host_incorrect_gateway` reached 3 of 3 after the
+`dhclient` freeze (DEVIATIONS 11; the first pass had 2 of 3 persisting, see `results/raw/faults_selftest.log`).
 
-**Also owned here:** arm C (LLM + information gain), once an API key is settled.
+**A command that did not run.** `lab.exec_failure` decides when a docker exec did not run (timeout, exit 125, 126 or 127, a docker or shell
+error line). `ticket`, `n_users`, `reset`'s polling and the health probe then raise or report `lab.ExecFailure` instead of reading the empty
+output as a healthy network (DEVIATIONS 29). A live check of 12 incidents on 2026-12-05 (four faults, arms A, B and E, `results/live_check_20261205/`) ran with the changed code: 12 restored, no measurement failure, `n_users` at least 1 on every row. No command failed during it, so the retry itself was not triggered on the live network; that branch is tested against stubs (DEVIATIONS 32).

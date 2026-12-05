@@ -23,7 +23,9 @@ def num(value: float, digits: int = 1) -> str:                           # numbe
 
 
 def pct(rate: float) -> str:                                             # share between 0 and 1 -> percentage text
-    """0.975 becomes 97.5\\%."""
+    """0.975 becomes 97.5\\%; an undefined share becomes a dash."""
+    if pd.isna(rate):                                                    # nothing to divide by (an arm that never repaired)
+        return "--"                                                      # a dash, not "nan"
     return f"{100 * rate:.1f}" + r"\%"                                   # one decimal
 
 
@@ -52,20 +54,29 @@ def arm_table(summary: pd.DataFrame, tau: str) -> str:                   # arm_s
     body = []                                                            # table body
     for r in rows.itertuples():                                          # one arm per row
         cost = f"{r.cost_mean:.1f} [{r.cost_lo:.1f}, {r.cost_hi:.1f}]"   # mean and interval
-        body.append([arm_label(r.arm), cost, f"{r.tests_mean:.2f}", f"{r.wrong_per_100_repairs:.1f}",  # arm, cost, tests, wrong repairs
+        body.append([arm_label(r.arm), cost, f"{r.tests_mean:.2f}", "--" if pd.isna(r.wrong_per_100_repairs) else f"{r.wrong_per_100_repairs:.1f}",  # arm, cost, tests, wrong repairs (dash when it never repaired)
                      pct(r.first_repair_correct_rate), pct(r.escalation_rate), pct(r.restored_rate)])  # three rates
     header = ["Arm", "Cost (s) [95\\% CI]", "Tests", "Wrong / 100", "First correct", "Escalated", "Restored"]  # column titles
     return wrap("llrrrrr", header, body)                                 # seven columns
 
 
-def comparison_table(comparisons: pd.DataFrame) -> str:                  # planned_comparisons.csv -> LaTeX
-    """One row per planned comparison: paired mean difference, interval, pairs, adjusted p."""
+def comparison_table(comparisons: pd.DataFrame, clustered: pd.DataFrame | None = None) -> str:  # planned_comparisons.csv, clustered_comparisons.csv -> LaTeX
+    """One row per planned comparison: paired mean difference and interval, then the instance-level interval and counts when given, else pairs and adjusted p."""
+    by_name = {} if clustered is None else {r.name: r for r in clustered.itertuples()}  # instance-level row of each comparison
     body = []                                                            # table body
     for r in comparisons.itertuples():                                   # one comparison per row
         x, y = r.name.split(" vs ")                                      # "E vs A" -> E, A
         diff = f"{num(r.mean_diff)} [{num(r.lo)}, {num(r.hi)}]"          # difference and interval
-        body.append([f"{arm_label(x)} $-$ {arm_label(y)}", diff, str(int(r.n_pairs)), p_text(r.p_holm)])  # name, difference, pairs, p
-    return wrap("llrl", ["Comparison", "Mean difference (s) [95\\% CI]", "Pairs", "Adjusted $p$"], body)  # four columns
+        if clustered is None:                                            # registered columns only
+            body.append([f"{arm_label(x)} $-$ {arm_label(y)}", diff, str(int(r.n_pairs)), p_text(r.p_holm)])  # name, difference, pairs, p
+            continue                                                     # next comparison
+        k = by_name.get(r.name)                                          # its instance-level row, if any
+        inst = f"[{num(k.lo)}, {num(k.hi)}]" if k is not None else "--"  # interval when instances are resampled
+        counts = f"{int(k.n_favour_x)} / {int(k.n_favour_y)} / {int(k.n_ties)}" if k is not None else "--"  # first arm cheaper / second cheaper / tied
+        body.append([f"{arm_label(x)} $-$ {arm_label(y)}", diff, inst, counts])  # name, difference, instance interval, counts
+    if clustered is None:                                                # the four registered columns
+        return wrap("llrl", ["Comparison", "Mean difference (s) [95\\% CI]", "Pairs", "Adjusted $p$"], body)  # four columns
+    return wrap("llll", ["Comparison", "Mean difference (s) [95\\% CI over replays]", "95\\% CI over instances", "Instances: cheaper / dearer / tied"], body)  # four columns
 
 
 def hypothesis_table(hyp: pd.DataFrame) -> str:                          # hypotheses.csv -> LaTeX
@@ -94,7 +105,8 @@ def main(argv: list[str] | None = None) -> int:                          # optio
     out = Path(args.out)                                                 # where the .tex files go
     out.mkdir(parents=True, exist_ok=True)                               # make the folder
     made = {"arms.tex": arm_table(pd.read_csv(tables / "arm_summary.csv"), args.tau),  # arm summary at one threshold
-            "comparisons.tex": comparison_table(pd.read_csv(tables / "planned_comparisons.csv")),  # planned comparisons
+            "comparisons.tex": comparison_table(pd.read_csv(tables / "planned_comparisons.csv"),  # planned comparisons ...
+                                                pd.read_csv(tables / "clustered_comparisons.csv") if (tables / "clustered_comparisons.csv").exists() else None),  # ... with the instance-level columns when the analysis wrote them
             "hypotheses.tex": hypothesis_table(pd.read_csv(tables / "hypotheses.csv")),  # verdicts
             "calibration.tex": calibration_table(pd.read_csv(tables / "calibration.csv"))}  # calibration
     for name, text in made.items():                                      # write each file

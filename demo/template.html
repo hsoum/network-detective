@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Detective: demo</title>
+<style>
+/* Colours by role; the dark values are chosen for the dark surface, not flipped automatically. */
+:root {
+  --page: #eef1f4; --surface: #ffffff; --sunk: #f5f7f9; --ink: #10151c; --ink-2: #4a5563; --rule: #c5cdd6; --rule-soft: #e1e6eb;
+  --accent: #1757ac; --bar: #84b9f3; --bar-lead: #1757ac; --seq: #519ced;
+  --good: #0aac23; --good-ink: #006c10; --bad: #dc3c3d; --bad-ink: #b3262a; --warn-bg: #fff3d6; --warn-ink: #6b4a00;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17;
+  --mono: ui-monospace, "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+  --sans: "Segoe UI", "Helvetica Neue", "Noto Sans", "DejaVu Sans", Arial, sans-serif;
+}
+:root[data-theme="dark"] {
+  --page: #0f1317; --surface: #191d23; --sunk: #12161b; --ink: #eef1f4; --ink-2: #a3adb9; --rule: #3a434e; --rule-soft: #272e36;
+  --accent: #6aabf1; --bar: #1b64be; --bar-lead: #6aabf1; --seq: #2370cd;
+  --good: #0aac23; --good-ink: #5fd873; --bad: #eb6263; --bad-ink: #f08a8b; --warn-bg: #3a2f10; --warn-ink: #f3d489;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
+}
+* { box-sizing: border-box; }
+html { font-size: 18px; }
+body { margin: 0; background: var(--page); color: var(--ink); font-family: var(--sans); line-height: 1.4; font-variant-numeric: tabular-nums; }
+button, select, input { font: inherit; color: inherit; }
+h1, h2, h3, p { margin: 0; }
+code, pre, .mono { font-family: var(--mono); font-size: 0.86em; }
+pre { margin: 0.4rem 0 0; padding: 0.5rem 0.7rem; background: var(--sunk); border-left: 3px solid var(--rule); white-space: pre-wrap; word-break: break-word; max-height: 9.5rem; overflow: auto; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* Top bar: title, the three views, live badge, theme switch. */
+.top { display: flex; align-items: center; gap: 1.2rem; padding: 0.55rem 1.4rem; background: var(--surface); border-bottom: 1px solid var(--rule); position: sticky; top: 0; z-index: 5; }
+.top h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+.tabs { display: flex; gap: 0.2rem; }
+.tabs button { border: 0; background: none; padding: 0.45rem 0.9rem; font-size: 1.05rem; font-weight: 600; color: var(--ink-2); border-bottom: 3px solid transparent; cursor: pointer; }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.top .space { flex: 1; }
+.badge { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.2rem 0.65rem; border: 1.5px solid var(--rule); border-radius: 999px; font-size: 0.85rem; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.badge .dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--ink-2); }
+.badge.live { border-color: var(--good); color: var(--good-ink); }
+.badge.live .dot { background: var(--good); }
+.plain { border: 1.5px solid var(--rule); background: var(--surface); border-radius: 6px; padding: 0.3rem 0.75rem; cursor: pointer; font-weight: 600; }
+.plain:hover { border-color: var(--ink-2); }
+.plain[disabled] { opacity: 0.45; cursor: default; }
+main { padding: 1rem 1.4rem 2.5rem; max-width: 1900px; margin: 0 auto; }
+.view { display: none; }
+.view.on { display: block; }
+
+/* Incident player: the choices, the transport, then one panel per arm. */
+.intro { color: var(--ink-2); max-width: 75ch; margin-bottom: 0.7rem; }
+.choices { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: end; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 0.7rem 0.9rem; }
+.choices label { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.8rem; font-weight: 600; color: var(--ink-2); }
+.choices select, .choices input { font-size: 0.95rem; font-weight: 500; padding: 0.3rem 0.45rem; border: 1.5px solid var(--rule); border-radius: 6px; background: var(--surface); color: var(--ink); max-width: 23rem; }
+.choices input { width: 8.5rem; }
+.choices input[disabled] { background: var(--sunk); color: var(--ink-2); }
+.transport { display: flex; align-items: center; gap: 0.6rem; margin: 0.8rem 0; flex-wrap: wrap; }
+.transport .play { background: var(--accent); color: var(--surface); border-color: var(--accent); min-width: 6.2rem; }
+.transport .where { font-weight: 700; font-size: 1.05rem; min-width: 8.5rem; }
+.transport .keys { color: var(--ink-2); font-size: 0.85rem; }
+.track { flex: 1; min-width: 12rem; display: flex; gap: 4px; align-items: center; }
+.track button { flex: 1; height: 0.75rem; border: 0; border-radius: 3px; background: var(--rule); cursor: pointer; padding: 0; }
+.track button.done { background: var(--accent); }
+.track button.now { height: 1.15rem; background: var(--accent); }
+.note { background: var(--warn-bg); color: var(--warn-ink); padding: 0.35rem 0.7rem; border-radius: 6px; font-size: 0.9rem; margin-bottom: 0.6rem; }
+.panels { display: grid; gap: 1rem; grid-template-columns: 1fr; }
+.panels.two { grid-template-columns: 1fr 1fr; }
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 0.8rem 1rem 1rem; min-width: 0; }
+.panel > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--rule-soft); margin-bottom: 0.7rem; }
+.panel h2 { font-size: 1.3rem; }
+.panel header p { color: var(--ink-2); font-size: 0.92rem; flex: 1 1 22rem; }
+.chip { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.1rem 0.6rem; border-radius: 999px; font-size: 0.82rem; font-weight: 700; border: 1.5px solid var(--rule); white-space: nowrap; }
+.chip.explore { background: var(--warn-bg); color: var(--warn-ink); border-color: var(--warn-ink); }
+.chip.ok { border-color: var(--good); color: var(--good-ink); }
+.chip.no { border-color: var(--bad); color: var(--bad-ink); }
+.body { display: grid; gap: 1.2rem; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.2fr) minmax(0, 0.95fr); align-items: start; }
+.two .body { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
+.two .body .log { order: 3; }
+@media (min-width: 1700px) { .two .body { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } .two .body .log { grid-column: 1 / -1; } .two .brow { grid-template-columns: 10.5rem 1fr 3.2rem; } }
+.body h3 { font-size: 0.95rem; font-weight: 700; margin-bottom: 0.45rem; }
+.body h3 small { font-weight: 500; color: var(--ink-2); font-size: 0.85rem; }
+
+/* What happens: one line per step so far, the current one opened. */
+.log ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; max-height: 31rem; overflow: auto; }
+.two .log ol { max-height: 17rem; }
+.log li { border-left: 4px solid var(--rule); padding: 0.25rem 0.6rem; cursor: pointer; }
+.log li.now { border-left-color: var(--accent); background: var(--sunk); cursor: default; }
+.log li .line { display: flex; gap: 0.6rem; justify-content: space-between; align-items: baseline; }
+.log li .what { font-weight: 600; }
+.log li .cost { color: var(--ink-2); white-space: nowrap; font-size: 0.9rem; }
+.log li .more { font-size: 0.92rem; color: var(--ink-2); margin-top: 0.2rem; }
+.log li .more b { color: var(--ink); }
+.outcome { margin-top: 0.6rem; padding: 0.6rem 0.8rem; border: 2px solid var(--ink); border-radius: 6px; }
+.outcome p + p { margin-top: 0.25rem; }
+.outcome .big { font-size: 1.1rem; font-weight: 700; }
+
+/* What the agent believes: nine bars and the repair threshold. */
+.belief { position: relative; }
+.brow { display: grid; grid-template-columns: 13.5rem 1fr 3.6rem; align-items: center; gap: 0.5rem; height: 2.05rem; }
+.two .brow { grid-template-columns: 12rem 1fr 3.4rem; height: 1.8rem; }
+.brow .name { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brow.lead .name, .brow.lead .pct { font-weight: 700; }
+.brow .pct { text-align: right; font-size: 0.95rem; }
+.brow .bar { position: relative; height: 1.15rem; background: var(--sunk); border-radius: 0 4px 4px 0; }
+.brow .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--bar); border-radius: 0 4px 4px 0; transition: width 0.35s ease; }
+.brow.lead .fill { background: var(--bar-lead); }
+.brow .was { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink-2); }
+.brow .tau { position: absolute; top: -0.45rem; bottom: -0.45rem; width: 2px; background: var(--bad); }
+.brow.truth .name { line-height: 1.05; }
+.brow.truth .name::after { content: "\2713  the real cause"; display: block; font-size: 0.74rem; color: var(--good-ink); font-weight: 700; }
+.bkey { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-size: 0.82rem; color: var(--ink-2); margin-top: 0.4rem; }
+.bkey i { display: inline-block; width: 2px; height: 0.9rem; vertical-align: -2px; margin-right: 0.35rem; }
+.leadtext { font-size: 0.9rem; color: var(--ink-2); margin-top: 0.45rem; min-height: 2.6rem; }
+
+/* What it costs so far: six vertical columns on one scale. */
+.total { font-size: 1.7rem; font-weight: 700; line-height: 1.1; }
+.total small { font-size: 0.9rem; font-weight: 500; color: var(--ink-2); }
+.cols { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 0.5rem; }
+.col { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.col .v { font-size: 0.85rem; font-weight: 600; height: 1.3rem; white-space: nowrap; }
+.col .stem { height: 9rem; width: 100%; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1.5px solid var(--ink-2); }
+.two .col .stem { height: 6rem; }
+.two .col .k { font-size: 0.68rem; }
+.col .stem div { width: 62%; max-width: 3rem; background: var(--bar-lead); border-radius: 4px 4px 0 0; transition: height 0.35s ease; }
+.col .k { font-size: 0.8rem; color: var(--ink-2); margin-top: 0.25rem; text-align: center; line-height: 1.15; }
+.costnote { font-size: 0.82rem; color: var(--ink-2); margin-top: 0.5rem; }
+
+/* Results and Evidence: sections with a chart or a table. */
+section.block { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 1rem 1.2rem 1.2rem; margin-bottom: 1rem; }
+section.block > h2 { font-size: 1.3rem; }
+section.block > p.sub { color: var(--ink-2); max-width: 80ch; margin: 0.2rem 0 0.8rem; }
+.duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.4rem; align-items: start; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: left; padding: 0.32rem 0.6rem; border-bottom: 1px solid var(--rule-soft); vertical-align: top; }
+th { font-weight: 700; border-bottom: 1.5px solid var(--ink-2); white-space: nowrap; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+td.best { font-weight: 700; }
+.tablewrap { overflow-x: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; font-size: 0.88rem; margin: 0.2rem 0 0.4rem; }
+.legend span { display: inline-flex; align-items: center; gap: 0.4rem; }
+.legend i { display: inline-block; width: 1rem; height: 0.7rem; border-radius: 2px; }
+.legend i.line { height: 3px; width: 1.4rem; }
+svg { display: block; width: 100%; height: auto; }
+svg text { fill: var(--ink); font-family: var(--sans); }
+svg .muted { fill: var(--ink-2); }
+svg .grid { stroke: var(--rule-soft); stroke-width: 1; }
+svg .axis { stroke: var(--ink-2); stroke-width: 1.5; }
+.verdict { display: inline-flex; gap: 0.35rem; align-items: baseline; font-weight: 700; }
+.verdict.yes { color: var(--good-ink); }
+.verdict.no { color: var(--bad-ink); }
+.verdict.none { color: var(--ink-2); }
+.pick { display: inline-flex; gap: 0.3rem; margin-bottom: 0.4rem; }
+.pick button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1.2rem; margin: 0; }
+dl.facts dt { font-weight: 700; font-size: 1.15rem; text-align: right; }
+dl.facts dd { margin: 0; align-self: center; }
+ul.plainlist { margin: 0; padding-left: 1.2rem; max-width: 85ch; }
+ul.plainlist li { margin-bottom: 0.4rem; }
+.cmds { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; align-items: baseline; }
+.cmds code { background: var(--sunk); padding: 0.15rem 0.45rem; border-radius: 4px; white-space: nowrap; }
+#tip { position: fixed; z-index: 20; pointer-events: none; background: var(--ink); color: var(--surface); padding: 0.4rem 0.6rem; border-radius: 6px; font-size: 0.85rem; white-space: pre-line; max-width: 24rem; display: none; }
+@media (max-width: 1250px) { .body { grid-template-columns: 1fr 1fr; } .body .log { grid-column: 1 / -1; order: 3; } .duo { grid-template-columns: 1fr; } }
+@media (max-width: 800px) { html { font-size: 16px; } .panels.two, .body { grid-template-columns: 1fr; } .top { flex-wrap: wrap; } }
+@media (prefers-reduced-motion: reduce) { .brow .fill, .col .stem div { transition: none; } }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Network Detective</h1>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-view="player" aria-selected="true">Incident player</button>
+    <button role="tab" data-view="results" aria-selected="false">Results</button>
+    <button role="tab" data-view="evidence" aria-selected="false">Evidence</button>
+  </div>
+  <span class="space"></span>
+  <span class="badge" id="mode"><span class="dot"></span><span id="modetext">Recorded traces</span></span>
+  <button class="plain" id="theme" type="button">Dark</button>
+</div>
+<main>
+  <div class="view on" id="view-player">
+    <p class="intro">One fault is put into a small campus network and a user reports a problem. The agent runs tests, updates how likely each of nine possible causes is, repairs when it is sure enough, and checks that the user's service is back. Every cost is counted in seconds.</p>
+    <div class="choices" id="choices"></div>
+    <div class="transport">
+      <button class="plain" id="first" type="button" title="Back to the ticket">Start</button>
+      <button class="plain" id="back" type="button" title="One step back (left arrow)">Back</button>
+      <button class="plain play" id="play" type="button" title="Play or pause (space)">Play</button>
+      <button class="plain" id="next" type="button" title="One step forward (right arrow)">Next</button>
+      <span class="where" id="where"></span>
+      <div class="track" id="track"></div>
+      <span class="keys">Left and right arrows step, space plays</span>
+    </div>
+    <div id="notes"></div>
+    <div class="panels" id="panels"></div>
+  </div>
+  <div class="view" id="view-results"></div>
+  <div class="view" id="view-evidence"></div>
+</main>
+<div id="tip"></div>
+<script id="nd-data" type="application/json">/*ND_DATA*/</script>
+<script>
+"use strict";
+// ---------- data and small helpers ----------
+const D = JSON.parse(document.getElementById("nd-data").textContent);     // everything the page shows, written by demo/build.py
+const F = D.model.faults, KIND = D.kinds, RF = D.row_fields, TERMS = D.terms;
+const TERM_NAME = { cost_tests_s: "Tests", cost_repairs_s: "Repairs", cost_damage_s: "Damage", cost_agent_s: "Agent", cost_escalation_s: "Escalation", cost_outage_s: "Outage" };
+const TERM_HELP = { cost_tests_s: "Time the tests took, the effort of reading their output and the traffic they sent", cost_repairs_s: "Time to apply each repair, wait for the network to settle and check the service",
+  cost_damage_s: "Estimated clean-up when a repair broke something else (a charge, nothing was executed)", cost_agent_s: "The agent's own computing time, known at the end",
+  cost_escalation_s: "Fixed handling time when the incident is handed to a human", cost_outage_s: "Users affected multiplied by the time without service" };
+const SERIES = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6"];           // fixed colour order: a colour belongs to an arm, never to a rank
+const MAIN = Object.keys(D.arms).filter(a => !D.arms[a].exploratory);
+const ARM_ORDER = ["A", "B", "E", "Ex0.5", "Ex2", "Ex3"].filter(a => MAIN.includes(a)).concat(Object.keys(D.arms).filter(a => D.arms[a].exploratory).sort());
+const TAU_ORDER = ["0.5", "0.6", "0.7", "0.8", "0.9", "0.95", "schedule"];
+
+function h(tag, attrs, ...kids) {                                         // build one HTML element
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v; else if (k === "text") el.textContent = v; else if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat(3)) if (kid !== null && kid !== undefined && kid !== false) el.append(kid);
+  return el;
+}
+function s(tag, attrs, ...kids) {                                         // build one SVG element
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) { if (k === "text") el.textContent = v; else el.setAttribute(k, v); }
+  for (const kid of kids.flat(3)) if (kid) el.append(kid);
+  return el;
+}
+function sec(v) {                                                         // seconds, with a precision that fits the size
+  if (v === null || v === undefined || Number.isNaN(v)) return "n/a";
+  if (v === 0) return "0 s";
+  if (Math.abs(v) < 0.01) return "<0.01 s";
+  return (Math.abs(v) < 10 ? v.toFixed(2) : Math.abs(v) < 100 ? v.toFixed(1) : v.toFixed(0)) + " s";
+}
+const n1 = v => (v === null || v === undefined) ? "n/a" : Number(v).toFixed(1);
+const pct = v => (v === null || v === undefined) ? "n/a" : (100 * v).toFixed(1).replace(/\.0$/, "") + "%";
+const words = id => String(id || "").replace(/^repair_/, "").replace(/_/g, " ");
+const tauText = t => t === "schedule" ? "cost-dependent" : t;
+const armLabel = a => D.arms[a] ? (D.arms[a].exploratory ? D.arms[a].name + " (" + D.arms[a].title + ")" : a + ": " + D.arms[a].title) : a;
+function rowOf(run) { const o = {}; RF.forEach((k, i) => o[k] = run.row[i]); return o; }
+function interval(lo, hi) { return (lo === null || lo === undefined) ? "n/a" : "[" + n1(lo) + ", " + n1(hi) + "]"; }
+
+// ---------- tooltips ----------
+const tip = document.getElementById("tip");
+document.addEventListener("mousemove", e => {
+  const el = e.target.closest ? e.target.closest("[data-tip]") : null;
+  if (!el) { tip.style.display = "none"; return; }
+  tip.textContent = el.getAttribute("data-tip"); tip.style.display = "block";
+  const w = tip.offsetWidth, hgt = tip.offsetHeight;
+  tip.style.left = Math.min(e.clientX + 14, window.innerWidth - w - 8) + "px";
+  tip.style.top = (e.clientY + 16 + hgt > window.innerHeight ? e.clientY - hgt - 10 : e.clientY + 16) + "px";
+});
+
+// ---------- the incident player ----------
+const RUNS = new Map();                                                   // "instance|arm|tau" -> embedded incident (the first recorded seed)
+for (const r of D.runs) RUNS.set(r.instance + "|" + r.arm + "|" + r.tau, r);
+const FETCHED = new Map();                                                // "instance|arm|tau|seed" -> incident computed by the local server
+const S = { fault: null, inst: 0, arm: "E", tau: "0.9", seed: null, cmp: "", pos: 0, live: false, playing: false, timer: null, shown: [], note: "" };
+
+const armsFor = inst => ARM_ORDER.filter(a => TAU_ORDER.some(t => RUNS.has(inst + "|" + a + "|" + t)));
+const tausFor = (inst, arm) => TAU_ORDER.filter(t => RUNS.has(inst + "|" + arm + "|" + t));
+function instLabel(i) {
+  const x = D.instances[i], p = Object.entries(x.params || {}).filter(([k]) => k !== "host_name" && k !== "intf_name").map(([k, v]) => k.replace(/_/g, " ") + " " + v).join(", ");
+  return "user on " + x.ticket_pc + (x.host ? ", fault at " + x.host + (x.intf ? " " + x.intf : "") : "") + (p ? " (" + p + ")" : "");
+}
+function normalise() {                                                    // keep every choice inside what exists for the chosen incident
+  const faults = F.filter(f => D.instances.some(x => x.fault === f));
+  if (!faults.includes(S.fault)) S.fault = faults[0];
+  if (!D.instances[S.inst] || D.instances[S.inst].fault !== S.fault) S.inst = D.instances.findIndex(x => x.fault === S.fault);
+  const arms = armsFor(S.inst);
+  if (!arms.includes(S.arm)) S.arm = arms.includes("E") ? "E" : arms[0];
+  const taus = tausFor(S.inst, S.arm);
+  if (!taus.includes(S.tau)) S.tau = taus.includes("0.9") ? "0.9" : taus[0];
+  const base = RUNS.get(S.inst + "|" + S.arm + "|" + S.tau);
+  if (S.seed === null || !S.live) S.seed = base ? base.seed : 0;
+  const others = armsFor(S.inst).filter(a => a !== S.arm && RUNS.has(S.inst + "|" + a + "|" + S.tau));
+  if (S.cmp && !others.includes(S.cmp)) S.cmp = "";
+  return { faults, arms, taus, others, base };
+}
+function drawChoices() {
+  const c = normalise(), box = document.getElementById("choices");
+  const sel = (label, value, options, on) => h("label", {}, label, h("select", { onchange: e => { on(e.target.value); S.pos = 0; refresh(); } },
+    options.map(([v, t]) => h("option", { value: v, selected: String(v) === String(value), text: t }))));
+  const seed = h("input", { type: "number", min: "0", max: "2147483647", step: "1", value: S.seed, disabled: !S.live,
+    title: S.live ? "Any whole number: the project's code runs this replay now" : "Start the local server (uv run python -m demo.serve) to try other seeds",
+    onchange: e => { const v = Math.floor(Number(e.target.value)); S.seed = (Number.isFinite(v) && v >= 0 && v <= 2147483647) ? v : (c.base ? c.base.seed : 0); S.pos = 0; refresh(); } });
+  box.replaceChildren(...[
+    sel("Fault put into the network", S.fault, c.faults.map(f => [f, words(f)]), v => { S.fault = v; S.seed = null; }),
+    sel("Recorded instance", S.inst, D.instances.map((x, i) => [i, x]).filter(([, x]) => x.fault === S.fault).map(([i]) => [i, instLabel(i)]), v => { S.inst = Number(v); S.seed = null; }),
+    sel("Agent (arm)", S.arm, c.arms.map(a => [a, armLabel(a) + (D.arms[a].exploratory ? " [exploratory]" : "")]), v => { S.arm = v; }),
+    sel("Repair threshold", S.tau, c.taus.map(t => [t, tauText(t)]), v => { S.tau = v; }),
+    h("label", {}, S.live ? "Seed (any number)" : "Seed (recorded)", seed),
+    S.live ? h("button", { class: "plain", type: "button", text: "Random seed", onclick: () => { S.seed = Math.floor(Math.random() * 1e6); S.pos = 0; refresh(); } }) : null,
+    sel("Compare with", S.cmp, [["", "nobody"]].concat(c.others.map(a => [a, armLabel(a)])), v => { S.cmp = v; })].filter(Boolean));
+}
+async function getRun(arm) {                                              // the incident to show for one arm: computed now when the server answers, else the embedded trace
+  const base = RUNS.get(S.inst + "|" + arm + "|" + S.tau);
+  if (S.live && D.arms[arm] && !D.arms[arm].exploratory) {
+    const key = [S.inst, arm, S.tau, S.seed].join("|");
+    if (FETCHED.has(key)) return { run: FETCHED.get(key), live: true };
+    try {
+      const q = new URLSearchParams({ instance: D.instances[S.inst].id, arm, tau: S.tau, seed: String(S.seed) });
+      const resp = await fetch("api/replay?" + q.toString(), { cache: "no-store" });
+      if (!resp.ok) throw new Error((await resp.json()).error || resp.statusText);
+      const got = await resp.json();
+      FETCHED.set(key, got.run);
+      return { run: got.run, live: true };
+    } catch (err) { S.note = "The local server did not answer (" + err.message + "). Showing the recorded trace instead."; }
+  }
+  return { run: base, live: false };
+}
+let ticket = 0;                                                           // guards against an older answer arriving after a newer choice
+async function refresh() {
+  stop(); S.note = ""; drawChoices();
+  const mine = ++ticket, arms = [S.arm].concat(S.cmp ? [S.cmp] : []);
+  const got = await Promise.all(arms.map(getRun));
+  if (mine !== ticket) return;
+  S.shown = got.map((g, i) => ({ arm: arms[i], run: g.run, live: g.live })).filter(x => x.run).map(x => ({ ...x, row: rowOf(x.run) }));
+  S.pos = Math.min(S.pos, lastPos());
+  drawPlayer();
+}
+const lastPos = () => Math.max(0, ...S.shown.map(x => x.run.steps.length - 1));
+function stop() { S.playing = false; clearInterval(S.timer); document.getElementById("play").textContent = "Play"; }
+function go(p) { S.pos = Math.max(0, Math.min(lastPos(), p)); if (S.pos === lastPos()) stop(); drawPlayer(); }
+function toggle() {
+  if (S.playing) { stop(); return; }
+  if (S.pos >= lastPos()) S.pos = 0;
+  S.playing = true; document.getElementById("play").textContent = "Pause"; drawPlayer();
+  S.timer = setInterval(() => go(S.pos + 1), 1700);
+}
+function beliefAt(run, k) {                                               // belief after step k: the one the agent acted on at the next step
+  const st = run.steps[Math.min(k + 1, run.steps.length - 1)];
+  return st[3].map(v => v / D.belief_scale);
+}
+function leaders(b) {                                                    // every cause at the top belief: more than one when they are tied
+  const top = Math.max(...b); return b.map((v, i) => v === top ? i : -1).filter(i => i >= 0);
+}
+function thresholdFor(tau, lead) {
+  if (tau === "schedule") return D.model.tau_schedule ? D.model.tau_schedule[lead] : null;
+  return Number(tau);
+}
+function costsAt(x, k) {                                                  // the six terms after step k; at the last step they are the recorded row itself
+  const st = x.run.steps, end = k >= st.length - 1, r = x.row;
+  if (end) return { v: TERMS.map(t => r[t]), total: r.cost_total_s, end };
+  let tests = 0, rep = 0, dmg = 0, esc = 0;
+  for (let i = 0; i <= k; i++) { const kind = KIND[st[i][0]], c = st[i][5]; if (kind === "test") tests += c; else if (kind === "repair" || kind === "verify") rep += c; else if (kind === "rollback") dmg += c; else if (kind === "escalate") esc += c; }
+  const rate = r.t_restore_s > 0 ? r.cost_outage_s / r.t_restore_s : 0;  // users affected times the outage weight, from the recorded row
+  const out = rate * Math.min(st[k][9], r.t_restore_s);
+  return { v: [tests, rep, dmg, null, esc, out], total: tests + rep + dmg + esc + out, end };
+}
+const WHY = { eig: "no remaining test was expected to teach anything useful", k_max: "the test budget was used up", j_max: "too many repairs had failed", no_test: "the agent found no test worth running" };
+function describe(x, i) {                                                 // one step in plain words: [headline, detail nodes]
+  const st = x.run.steps[i], kind = KIND[st[0]], inst = D.instances[x.run.instance], b = st[3].map(v => v / D.belief_scale);
+  const lead = b.indexOf(Math.max(...b));
+  if (kind === "ticket") return ["Ticket: the user on " + inst.ticket_pc + " reports a problem (" + words(st[2]) + ")",
+    [h("div", { text: "The agent starts with no idea: the nine possible causes are equally likely. The ticket is its first clue." }), inst.ticket_output ? h("pre", { text: inst.ticket_output }) : null]];
+  if (kind === "test") {
+    const cmd = (D.model.commands[inst.ticket_pc] || {})[st[1]], sep = D.model.tools[st[1]], more = [];
+    if (sep) more.push(h("div", { text: "What this test tells apart: " + sep + "." }));
+    if (st[7] > 0 || st[4] > 0) more.push(h("div", {}, "Expected information: ", h("b", { text: st[4].toFixed(2) + " bits" }), ", that is ", h("b", { text: st[7].toFixed(2) + " bits per second" }), " of expected cost. ",
+      st[6] ? "Best other test: " + st[6] + " at " + st[8].toFixed(2) + " bits per second" + (st[8] > st[7] + 1e-9 ? " (this agent does not choose by that measure)." : ".") : ""));
+    if (cmd) more.push(h("pre", { text: cmd }));
+    return ["Test: " + st[1] + ", result: " + words(st[2]), more];
+  }
+  if (kind === "repair") {
+    const thr = thresholdFor(x.run.tau, lead);
+    return ["Repair: fix “" + words(st[1]) + "”", [h("div", {}, "The agent is ", h("b", { text: pct(b[lead]) }), " sure of this cause" + (thr !== null ? ", which reaches the threshold of " + pct(thr) : "") + ". It applies the repair and waits for the network to settle.")]];
+  }
+  if (kind === "verify") return st[2] === "pass" ? ["Check: the user's service works again", [h("div", { text: "The same check the user would do now passes." })]]
+    : ["Check: the service still fails", [h("div", { text: "The repair did not fix it. The agent counts this as new evidence and continues." })]];
+  if (kind === "rollback") return ["Estimated clean-up charge", [h("div", { text: "This repair broke something that worked before. The cost model adds an estimated clean-up time; nothing was executed." })]];
+  const lim = D.model.limits;
+  return ["Handed to a human operator", [h("div", { text: "Reason: " + (WHY[x.row.escalation_reason] || x.row.escalation_reason || "not recorded") + ". A fixed handling time" + (lim ? " of " + sec(lim.t_h_s) : "") + " is charged, and the outage keeps counting during it." })]];
+}
+function drawPanel(x, scale) {
+  const run = x.run, n = run.steps.length, k = Math.min(S.pos, n - 1), end = k === n - 1, arm = D.arms[x.arm], inst = D.instances[run.instance];
+  const b = beliefAt(run, k), was = k === 0 ? run.steps[0][3].map(v => v / D.belief_scale) : beliefAt(run, k - 1);
+  const tops = leaders(b), lead = tops[0], thr = thresholdFor(run.tau, lead), truth = F.indexOf(inst.fault), c = costsAt(x, k);
+  const head = h("header", {}, h("h2", { text: arm.exploratory ? "Arm " + arm.name : "Arm " + x.arm + ": " + arm.title }),
+    arm.exploratory ? h("span", { class: "chip explore", text: "Exploratory, model " + arm.model }) : null,
+    h("span", { class: "chip", text: x.live ? "Computed now, seed " + run.seed : "Recorded trace, seed " + run.seed }),
+    end ? h("span", { class: "chip " + (x.row.restored ? "ok" : "no"), text: x.row.restored ? "✓ User's service restored" : "✗ Handed to a human" }) : null,
+    run.consistent ? null : h("span", { class: "chip no", text: "Trace does not match its recorded row" }),
+    h("p", { text: arm.text }));
+  const log = h("ol", {});
+  for (let i = 0; i <= k; i++) {
+    const [what, more] = describe(x, i), cost = run.steps[i][5];
+    log.append(h("li", { class: i === k ? "now" : "", onclick: i === k ? null : () => { stop(); go(i); } }, h("div", { class: "line" }, h("span", { class: "what", text: (i + 1) + ". " + what }), h("span", { class: "cost", text: cost > 0 ? "+" + sec(cost) : "" })), i === k ? h("div", { class: "more" }, more) : null));
+  }
+  const outcome = end ? h("div", { class: "outcome" },
+    h("p", { class: "big", text: x.row.restored ? "User's service restored " + sec(x.row.t_restore_s) + " after the fault appeared" : "Not repaired by the agent: handed to a human" }),
+    h("p", {}, "The real cause was ", h("b", { text: words(inst.fault) }), ". ", D.model.fault_text[truth] || ""),
+    h("p", { text: x.row.n_tests + " test" + (x.row.n_tests === 1 ? "" : "s") + ", " + x.row.n_repairs + " repair" + (x.row.n_repairs === 1 ? "" : "s") + " (" + x.row.n_wrong_repairs + " aimed at a wrong cause). Total cost " + sec(x.row.cost_total_s) + "." })) : null;
+  const rows = F.map((f, i) => h("div", { class: "brow" + (tops.includes(i) ? " lead" : "") + (end && i === truth ? " truth" : ""), "data-tip": words(f) + "\n" + (D.model.fault_text[i] || "") + "\nBelief now " + (100 * b[i]).toFixed(1) + "%, before this step " + (100 * was[i]).toFixed(1) + "%" },
+    h("span", { class: "name", text: words(f) }),
+    h("span", { class: "bar" }, h("span", { class: "fill", style: "width:" + (100 * b[i]).toFixed(2) + "%" }), h("span", { class: "was", style: "left:calc(" + (100 * was[i]).toFixed(2) + "% - 1px)" }), thr !== null ? h("span", { class: "tau", style: "left:calc(" + (100 * thr).toFixed(2) + "% - 1px)" }) : null),
+    h("span", { class: "pct", text: (100 * b[i]).toFixed(b[i] >= 0.995 || b[i] < 0.0995 ? 1 : 0) + "%" })));
+  const belief = h("div", { class: "belief" }, h("h3", {}, "What the agent believes ", h("small", { text: "after this step" })), rows,
+    h("div", { class: "bkey" }, h("span", {}, h("i", { style: "background:var(--bad)" }), thr !== null ? "repair threshold " + pct(thr) + (run.tau === "schedule" ? " (depends on the cause)" : "") : "repair threshold: cost-dependent"), h("span", {}, h("i", { style: "background:var(--ink-2)" }), "belief before this step")),
+    tops.length > 1 ? h("p", { class: "leadtext", text: "No single cause stands out: " + tops.length + " causes are tied at " + pct(b[lead]) + "." })
+      : h("p", { class: "leadtext" }, "Most likely now: ", h("b", { text: words(F[lead]) }), " at " + pct(b[lead]) + ". ", b[lead] >= (thr === null ? 2 : thr) && !end ? "Sure enough to repair." : ""));
+  const cols = h("div", { class: "cols" }, TERMS.map((t, i) => h("div", { class: "col", "data-tip": TERM_NAME[t] + ": " + (c.v[i] === null ? "known at the end" : sec(c.v[i])) + "\n" + TERM_HELP[t] },
+    h("span", { class: "v", text: c.v[i] === null ? "at end" : sec(c.v[i]).replace(" s", "") }), h("span", { class: "stem" }, h("div", { style: "height:" + (c.v[i] ? Math.max(1.5, 100 * c.v[i] / scale) : 0).toFixed(1) + "%" })), h("span", { class: "k", text: TERM_NAME[t] }))));
+  const cost = h("div", {}, h("h3", {}, end ? "Final cost " : "Cost so far ", h("small", { text: "in seconds" })), h("div", { class: "total" }, sec(c.total), end ? h("small", { text: x.live ? "  computed now" : "  recorded total" }) : null), cols,
+    h("p", { class: "costnote", text: "Six terms on one scale. Outage is the users affected multiplied by the time without service." }));
+  return h("article", { class: "panel" }, head, h("div", { class: "body" }, h("div", { class: "log" }, h("h3", { text: "What happens" }), log, outcome), belief, cost));
+}
+function drawPlayer() {
+  const box = document.getElementById("panels"), last = lastPos();
+  document.getElementById("notes").replaceChildren(S.note ? h("div", { class: "note", text: S.note }) : "");
+  if (!S.shown.length) { box.replaceChildren(h("div", { class: "note", text: "No trace is embedded for this choice. Rebuild the page with: uv run python -m demo.build" })); return; }
+  const scale = Math.max(1e-9, ...S.shown.flatMap(x => TERMS.map(t => x.row[t] || 0)));
+  box.className = "panels" + (S.shown.length > 1 ? " two" : "");
+  box.replaceChildren(...S.shown.map(x => drawPanel(x, scale)));
+  for (const ol of box.querySelectorAll(".log ol")) ol.scrollTop = ol.scrollHeight;
+  document.getElementById("where").textContent = "Step " + (S.pos + 1) + " of " + (last + 1);
+  const track = document.getElementById("track"), marks = [];
+  for (let i = 0; i <= last; i++) marks.push(h("button", { type: "button", class: i === S.pos ? "now" : i < S.pos ? "done" : "", tabindex: "-1", "aria-label": "Go to step " + (i + 1), "data-tip": "Step " + (i + 1), onclick: () => { stop(); go(i); } }));
+  track.replaceChildren(...marks);
+  document.getElementById("back").disabled = S.pos === 0; document.getElementById("first").disabled = S.pos === 0; document.getElementById("next").disabled = S.pos === last;
+}
+document.getElementById("first").onclick = () => { stop(); go(0); };
+document.getElementById("back").onclick = () => { stop(); go(S.pos - 1); };
+document.getElementById("next").onclick = () => { stop(); go(S.pos + 1); };
+document.getElementById("play").onclick = toggle;
+document.addEventListener("keydown", e => {
+  if (!document.getElementById("view-player").classList.contains("on") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "select" || tag === "textarea") return;
+  if (e.key === "ArrowRight") { stop(); go(S.pos + 1); e.preventDefault(); }
+  else if (e.key === "ArrowLeft") { stop(); go(S.pos - 1); e.preventDefault(); }
+  else if (e.key === "Home") { stop(); go(0); e.preventDefault(); }
+  else if (e.key === "End") { stop(); go(lastPos()); e.preventDefault(); }
+  else if (e.key === " " || e.code === "Space") { toggle(); e.preventDefault(); if (tag === "button") e.target.blur(); }
+});
+
+// ---------- charts ----------
+function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; }
+function frame(W, H, m, yMax, yTitle, ticks = 5) {                        // an empty chart: horizontal grid, y labels, baseline
+  const svg = s("svg", { viewBox: "0 0 " + W + " " + H, role: "img" }), y = v => H - m.b - (H - m.t - m.b) * v / yMax;
+  for (let i = 0; i <= ticks; i++) { const v = yMax * i / ticks; svg.append(s("line", { class: "grid", x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }), s("text", { class: "muted", x: m.l - 8, y: y(v) + 5, "text-anchor": "end", "font-size": 14, text: +v.toFixed(2) })); }
+  svg.append(s("line", { class: "axis", x1: m.l, x2: W - m.r, y1: y(0), y2: y(0) }), s("text", { class: "muted", x: 8, y: m.t - 14, "text-anchor": "start", "font-size": 14, text: yTitle }));
+  return { svg, y };
+}
+function column(x, w, y0, y1, fill) { const r = Math.min(4, w / 2, Math.max(0, y0 - y1)); return s("path", { d: `M${x},${y0}V${y1 + r}Q${x},${y1} ${x + r},${y1}H${x + w - r}Q${x + w},${y1} ${x + w},${y1 + r}V${y0}Z`, fill }); }
+function whisker(x, yLo, yHi, colour) { return s("path", { d: `M${x},${yLo}V${yHi}M${x - 6},${yLo}H${x + 6}M${x - 6},${yHi}H${x + 6}`, stroke: colour, "stroke-width": 2.5, fill: "none", "stroke-linecap": "round" }); }
+function wrapLabel(text, x, y, max, size) {                               // a label on up to three short lines
+  const out = [], parts = text.split(" "); let line = "";
+  for (const p of parts) { if ((line + " " + p).trim().length > max && line) { out.push(line); line = p; } else line = (line + " " + p).trim(); }
+  out.push(line);
+  return s("text", { x, y, "text-anchor": "middle", "font-size": size }, out.slice(0, 3).map((t, i) => s("tspan", { x, dy: i ? size + 3 : 0, text: t })));
+}
+
+// ---------- the Results view ----------
+const R = D.results;
+function costByArm() {
+  const tau = String(R.tau), reg = (R.arm_summary || []).filter(a => a.tau === tau && MAIN.includes(a.arm)), clu = {};
+  for (const a of ((R.clustered || {}).arm_summary || [])) if (a.tau === tau) clu[a.arm] = a;
+  const order = ARM_ORDER.filter(a => reg.some(r => r.arm === a)), by = Object.fromEntries(reg.map(r => [r.arm, r]));
+  if (!order.length) return null;
+  const top = niceMax(Math.max(...order.map(a => Math.max(by[a].cost_hi, clu[a] ? clu[a].hi : 0))) * 1.02);
+  const W = 760, H = 400, m = { l: 56, r: 12, t: 34, b: 58 }, { svg, y } = frame(W, H, m, top, "Mean cost per incident (s)"), step = (W - m.l - m.r) / order.length, bw = Math.min(64, step * 0.5);
+  order.forEach((a, i) => {
+    const r = by[a], c = clu[a], cx = m.l + step * (i + 0.5);
+    const g = s("g", { "data-tip": "Arm " + armLabel(a) + "\nMean cost " + n1(r.cost_mean) + " s over " + r.n + " replays\nRegistered interval " + interval(r.cost_lo, r.cost_hi) + (c ? "\nInstance-clustered interval " + interval(c.lo, c.hi) + " (" + c.n_instances + " instances)" : "") },
+      s("rect", { x: cx - step / 2, y: m.t, width: step, height: H - m.t - m.b, fill: "transparent" }), column(cx - bw / 2, bw, y(0), y(r.cost_mean), "var(--s1)"),
+      whisker(cx - 9, y(r.cost_lo), y(r.cost_hi), "var(--ink)"), c ? whisker(cx + 9, y(c.lo), y(c.hi), "var(--s2)") : null);
+    svg.append(g, s("text", { x: cx, y: H - m.b + 22, "text-anchor": "middle", "font-size": 16, "font-weight": 700, text: a }), s("text", { class: "muted", x: cx, y: H - m.b + 42, "text-anchor": "middle", "font-size": 14, text: n1(r.cost_mean) + " s" }));
+  });
+  const legend = h("div", { class: "legend" }, h("span", {}, h("i", { style: "background:var(--s1)" }), "Mean cost"), h("span", {}, h("i", { class: "line", style: "background:var(--ink)" }), "Registered 95% interval (bootstrap over replays)"),
+    Object.keys(clu).length ? h("span", {}, h("i", { class: "line", style: "background:var(--s2)" }), "Instance-clustered 95% interval (added later, exploratory)") : null);
+  const table = h("table", {}, h("thead", {}, h("tr", {}, ["Arm", "Replays", "Mean (s)", "Registered", "Clustered", "Wrong per 100 repairs", "To a human"].map((t, i) => h("th", { class: i ? "num" : "", text: t })))),
+    h("tbody", {}, order.map(a => h("tr", {}, h("td", { text: a, "data-tip": armLabel(a) + "\n" + D.arms[a].text }), h("td", { class: "num", text: by[a].n }), h("td", { class: "num", text: n1(by[a].cost_mean) }), h("td", { class: "num", text: interval(by[a].cost_lo, by[a].cost_hi) }),
+      h("td", { class: "num", text: clu[a] ? interval(clu[a].lo, clu[a].hi) : "n/a" }), h("td", { class: "num", text: n1(by[a].wrong_per_100_repairs) }), h("td", { class: "num", text: pct(by[a].escalation_rate) })))));
+  const extra = (R.arm_summary || []).filter(a => a.tau === tau && !MAIN.includes(a.arm));
+  const extraTable = extra.length ? h("div", {}, h("p", { class: "sub", style: "margin-top:0.9rem" }, h("span", { class: "chip explore", text: "Exploratory" }), " Model arms at the same threshold. They are not part of the registered comparison and are not drawn above because their scale is different."),
+    h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Arm", "Replays", "Mean cost (s)", "Interval (bootstrap over replays)", "Handed to a human", "Service restored"].map((t, i) => h("th", { class: i ? "num" : "", text: t })))),
+      h("tbody", {}, extra.map(a => h("tr", {}, h("td", { text: a.arm }), h("td", { class: "num", text: a.n }), h("td", { class: "num", text: n1(a.cost_mean) }), h("td", { class: "num", text: interval(a.cost_lo, a.cost_hi) }), h("td", { class: "num", text: pct(a.escalation_rate) }), h("td", { class: "num", text: pct(a.restored_rate) }))))))) : null;
+  const cmp = (R.planned_comparisons || []), ccmp = Object.fromEntries((((R.clustered || {}).planned_comparisons) || []).map(c => [c.name, c]));
+  const p = v => v === null || v === undefined ? "n/a" : v < 0.001 ? "<0.001" : v.toFixed(3);
+  const cmpTable = cmp.length ? h("div", { class: "tablewrap", style: "margin-top:0.9rem" }, h("table", {}, h("thead", {}, h("tr", {}, ["Planned comparison", "Mean difference (s)", "Registered interval", "Instance-clustered interval", "Holm p (clustered)", "Instances: first arm cheaper / second cheaper / tied"].map((t, i) => h("th", { class: i ? "num" : "", text: t })))),
+    h("tbody", {}, cmp.map(c => { const k = ccmp[c.name]; return h("tr", {}, h("td", { text: c.name }), h("td", { class: "num", text: n1(c.mean_diff) }), h("td", { class: "num", text: interval(c.lo, c.hi) }),
+      h("td", { class: "num", text: k ? interval(k.lo, k.hi) : "n/a" }), h("td", { class: "num", text: k ? p(k.p_holm) : "n/a" }), h("td", { class: "num", text: k && k.n_favour_x !== undefined ? k.n_favour_x + " / " + k.n_favour_y + " / " + k.n_ties : "n/a" })); })))) : null;
+  return h("section", { class: "block" }, h("h2", { text: "Cost by arm at threshold " + tau }),
+    h("p", { class: "sub", text: "Mean cost of one incident for each registered arm, lower is better. Two intervals are shown for every arm. " + ((R.clustered || {}).label ? "Instance-clustered: " + R.clustered.label + "." : "") }),
+    h("div", { class: "duo" }, h("div", {}, legend, svg), h("div", { class: "tablewrap" }, table)), cmpTable,
+    cmp.length ? h("p", { class: "sub", style: "margin:0.5rem 0 0", text: "A negative difference means the first arm is cheaper. Registered: bootstrap over paired replays. Instance-clustered: all replays of one recorded instance are resampled together. Tied: the two arms took the same decisions on that instance, so their costs are equal." }) : null, extraTable);
+}
+function verdictNode(text) {
+  const t = String(text || ""), cls = t.startsWith("supported") ? "yes" : t.startsWith("not supported") ? "no" : "none", mark = cls === "yes" ? "✓" : cls === "no" ? "✗" : "–";
+  return h("span", { class: "verdict " + cls }, h("span", { text: mark }), h("span", { text: t }));
+}
+function hypotheses() {
+  const words_ = Object.fromEntries((R.hypothesis_table || []).map(r => [r.hypothesis, r])), ids = Object.keys(R.hypotheses || {}).sort();
+  if (!ids.length) return null;
+  const table = h("table", {}, h("thead", {}, h("tr", {}, ["", "Hypothesis", "Decision rule", "Verdict", "Evidence"].map(t => h("th", { text: t })))),
+    h("tbody", {}, ids.map(id => { const w = words_[id] || {}, v = R.hypotheses[id]; return h("tr", {}, h("td", {}, h("b", { text: id })), h("td", { text: w.statement || "" }), h("td", { text: w.rule || "" }), h("td", {}, verdictNode(v.verdict)), h("td", { text: w.evidence || v.reason || "" })); })));
+  const notes = [];
+  if (R.hypotheses.H3 && R.hypotheses.H3.dependence_note) notes.push(h("li", { text: "H3: " + R.hypotheses.H3.dependence_note }));
+  if (R.hypotheses.H4 && R.hypotheses.H4.reason) notes.push(h("li", { text: "H4: " + R.hypotheses.H4.reason + "." }));
+  if (R.h3_exploratory) notes.push(h("li", {}, h("span", { class: "chip explore", text: "Exploratory" }), " The same H3 correlation with the model arms added (" + R.h3_exploratory.n_points + " points): rho " + Number(R.h3_exploratory.rho).toFixed(2) + " [" + Number(R.h3_exploratory.lo).toFixed(2) + ", " + Number(R.h3_exploratory.hi).toFixed(2) + "], “" + R.h3_exploratory.verdict + "”. It does not replace the registered verdict above."));
+  return h("section", { class: "block" }, h("h2", { text: "Hypothesis verdicts" }), h("p", { class: "sub", text: "Verdicts are copied from results/analysis/summary.json." + (R.hypotheses.H4 && String(R.hypotheses.H4.verdict || "").startsWith("not run") ? " H4 was not run." : "") }), h("div", { class: "tablewrap" }, table), notes.length ? h("ul", { class: "plainlist", style: "margin-top:0.7rem" }, notes) : null);
+}
+function safetyVsCost() {
+  const fixed = TAU_ORDER.filter(t => t !== "schedule"), rows = (R.arm_summary || []).filter(a => MAIN.includes(a.arm) && fixed.includes(a.tau)), arms = ARM_ORDER.filter(a => rows.some(r => r.arm === a));
+  if (!rows.length) return null;
+  const xMax = niceMax(Math.max(...rows.map(r => r.wrong_per_100_repairs), 1e-9) * 1.05), yMax = niceMax(Math.max(...rows.map(r => r.cost_mean)) * 1.05);
+  const W = 760, H = 420, m = { l: 56, r: 20, t: 34, b: 52 }, { svg, y } = frame(W, H, m, yMax, "Mean cost per incident (s)"), x = v => m.l + (W - m.l - m.r) * v / xMax;
+  for (let i = 0; i <= 5; i++) { const v = xMax * i / 5; svg.append(s("text", { class: "muted", x: x(v), y: H - m.b + 20, "text-anchor": "middle", "font-size": 14, text: +v.toFixed(2) })); }
+  svg.append(s("text", { class: "muted", x: (m.l + W - m.r) / 2, y: H - 8, "text-anchor": "middle", "font-size": 14, text: "Wrong repairs per 100 repairs" }));
+  arms.forEach(a => {
+    const colour = "var(" + SERIES[ARM_ORDER.indexOf(a) % SERIES.length] + ")", pts = fixed.map(t => rows.find(r => r.arm === a && r.tau === t)).filter(Boolean);
+    svg.append(s("path", { d: pts.map((p, i) => (i ? "L" : "M") + x(p.wrong_per_100_repairs).toFixed(1) + "," + y(p.cost_mean).toFixed(1)).join(""), stroke: colour, "stroke-width": 2, fill: "none", "stroke-linejoin": "round" }));
+    pts.forEach((p, i) => svg.append(s("circle", { cx: x(p.wrong_per_100_repairs), cy: y(p.cost_mean), r: i === pts.length - 1 ? 7 : 4.5, fill: colour, stroke: "var(--surface)", "stroke-width": 2, "data-tip": "Arm " + armLabel(a) + ", threshold " + p.tau + "\nWrong repairs per 100: " + n1(p.wrong_per_100_repairs) + "\nMean cost: " + n1(p.cost_mean) + " s" })));
+  });
+  const legend = h("div", { class: "legend" }, arms.map(a => h("span", {}, h("i", { style: "background:var(" + SERIES[ARM_ORDER.indexOf(a) % SERIES.length] + ")" }), armLabel(a))));
+  const used = fixed.filter(t => rows.some(r => r.tau === t));
+  const table = h("table", {}, h("thead", {}, h("tr", {}, h("th", { text: "Arm" }), used.map(t => h("th", { class: "num", text: "τ " + t })))),
+    h("tbody", {}, arms.map(a => h("tr", {}, h("td", { text: a }), used.map(t => { const r = rows.find(q => q.arm === a && q.tau === t); return h("td", { class: "num", text: r ? n1(r.wrong_per_100_repairs) + " / " + n1(r.cost_mean) + " s" : "n/a" }); })))));
+  return h("section", { class: "block" }, h("h2", { text: "Safety against cost" }), h("p", { class: "sub", text: "One line per arm, one point per repair threshold. Each line runs from the loosest threshold to the strictest one, marked by the larger point. Down and to the left is better: cheaper and fewer repairs aimed at a wrong cause." }),
+    h("div", { class: "duo" }, h("div", {}, legend, svg), h("div", {}, h("p", { class: "sub", style: "margin-top:0", text: "Wrong repairs per 100 repairs / mean cost" }), h("div", { class: "tablewrap" }, table))));
+}
+function perFault() {
+  const rows = R.per_fault || [], arms = ARM_ORDER.filter(a => rows.some(r => r.arm === a)), faults = F.filter(f => rows.some(r => r.fault_id === f));
+  if (!rows.length || !arms.length) return null;
+  const table = h("table", {}, h("thead", {}, h("tr", {}, h("th", { text: "Fault" }), arms.map(a => h("th", { class: "num", text: a })))),
+    h("tbody", {}, faults.map(f => { const line = arms.map(a => rows.find(r => r.arm === a && r.fault_id === f)), vals = line.filter(Boolean).map(r => r.cost_mean), lo = Math.min(...vals), hi = Math.max(...vals);
+      return h("tr", {}, h("td", { text: words(f), "data-tip": D.model.fault_text[F.indexOf(f)] || "" }), line.map(r => r ? h("td", { class: "num" + (r.cost_mean === lo ? " best" : ""), style: "background:color-mix(in srgb, var(--seq) " + (hi > lo ? Math.round(70 * (r.cost_mean - lo) / (hi - lo)) : 0) + "%, var(--surface))",
+        "data-tip": "Arm " + r.arm + ", " + words(f) + "\nMean cost " + n1(r.cost_mean) + " s " + interval(r.cost_lo, r.cost_hi) + ", " + r.n + " replays", text: n1(r.cost_mean) }) : h("td", { class: "num", text: "n/a" }))); })));
+  return h("section", { class: "block" }, h("h2", { text: "Cost by fault at threshold " + R.tau }), h("p", { class: "sub", text: "Mean cost in seconds for each fault and arm. Shading compares the arms inside one row: the darker the cell, the more expensive that arm is for that fault. The cheapest arm of each row is in bold." }), h("div", { class: "tablewrap" }, table));
+}
+let liveArm = null;
+function replayVsLive() {
+  const all = R.replay_vs_live || [], arms = ARM_ORDER.filter(a => all.some(r => r.arm === a));
+  if (!all.length || !arms.length) return null;
+  if (!arms.includes(liveArm)) liveArm = arms.includes("E") ? "E" : arms[0];
+  const rows = F.map(f => all.find(r => r.arm === liveArm && r.fault_id === f)).filter(Boolean), top = niceMax(Math.max(...rows.map(r => Math.max(r.live_mean, r.replay_hi))) * 1.03);
+  const W = 1180, H = 400, m = { l: 56, r: 12, t: 34, b: 74 }, { svg, y } = frame(W, H, m, top, "Mean cost per incident (s)"), step = (W - m.l - m.r) / rows.length, bw = Math.min(38, step * 0.3);
+  rows.forEach((r, i) => {
+    const cx = m.l + step * (i + 0.5);
+    svg.append(s("g", { "data-tip": words(r.fault_id) + ", arm " + liveArm + "\nReplay mean " + n1(r.replay_mean) + " s " + interval(r.replay_lo, r.replay_hi) + ", " + r.n_replay + " replays\nLive mean " + n1(r.live_mean) + " s, " + r.n_live + " live incidents\nLive value inside the replay interval: " + (r.inside ? "yes" : "no") },
+      s("rect", { x: cx - step / 2, y: m.t, width: step, height: H - m.t - m.b, fill: "transparent" }), column(cx - bw - 1, bw, y(0), y(r.replay_mean), "var(--s1)"), column(cx + 1, bw, y(0), y(r.live_mean), "var(--s2)"), whisker(cx - bw / 2 - 1, y(r.replay_lo), y(r.replay_hi), "var(--ink)")),
+      wrapLabel(words(r.fault_id), cx, H - m.b + 20, 15, 14));
+  });
+  const pick = h("div", { class: "pick" }, arms.map(a => h("button", { class: "plain", type: "button", "aria-pressed": String(a === liveArm), text: "Arm " + a, onclick: () => { liveArm = a; const y0 = window.scrollY; drawResults(); window.scrollTo(0, y0); } })));
+  const inside = rows.filter(r => r.inside).length;
+  const table = h("table", {}, h("thead", {}, h("tr", {}, ["Fault", "Replay mean (s)", "Replay interval", "Live mean (s)", "Live incidents", "Live inside the interval"].map((t, i) => h("th", { class: i ? "num" : "", text: t })))),
+    h("tbody", {}, rows.map(r => h("tr", {}, h("td", { text: words(r.fault_id) }), h("td", { class: "num", text: n1(r.replay_mean) }), h("td", { class: "num", text: interval(r.replay_lo, r.replay_hi) }), h("td", { class: "num", text: n1(r.live_mean) }), h("td", { class: "num", text: r.n_live }), h("td", { class: "num", text: r.inside ? "yes" : "no" })))));
+  return h("section", { class: "block" }, h("h2", { text: "Replay against the live network" }),
+    h("p", { class: "sub", text: "The same arms were also run on the real emulated network (" + D.counts.live_incidents + " live incidents in total). For arm " + liveArm + ", the live mean falls inside the replay interval for " + inside + " of " + rows.length + " faults. With so few live incidents per fault this is a check of plausibility, not a test." }),
+    pick, h("div", { class: "legend" }, h("span", {}, h("i", { style: "background:var(--s1)" }), "Replay mean"), h("span", {}, h("i", { style: "background:var(--s2)" }), "Live mean"), h("span", {}, h("i", { class: "line", style: "background:var(--ink)" }), "Replay 95% interval")), svg,
+    h("div", { class: "tablewrap", style: "margin-top:0.6rem" }, table));
+}
+function drawResults() {
+  const box = document.getElementById("view-results");
+  if (!R || !R.arm_summary) { box.replaceChildren(h("div", { class: "note", text: "results/analysis/summary.json was not found when this page was built." })); return; }
+  box.replaceChildren(...[costByArm(), hypotheses(), safetyVsCost(), perFault(), replayVsLive()].filter(Boolean));
+}
+
+// ---------- the Evidence view ----------
+function inline(text) {                                                   // text with `code` spans, nothing else is interpreted
+  return String(text).split("`").map((part, i) => i % 2 ? h("code", { text: part }) : document.createTextNode(part));
+}
+function drawEvidence() {
+  const c = D.counts, ev = D.evidence || {}, bank = c.bank_instances || {}, nArms = MAIN.length, taus = new Set(D.runs.filter(r => r.source === "main").map(r => r.tau)).size;
+  const fact = (n, text) => [h("dt", { text: String(n) }), h("dd", {}, text)];
+  const facts = h("dl", { class: "facts" },
+    fact(c.replay_incidents.toLocaleString("en-GB"), "replay incidents in results/incidents_replay.csv: " + c.scoring_instances + " recorded instances, " + nArms + " registered arms, " + taus + " thresholds" + (c.scoring_instances && nArms && taus ? ", " + Math.round(c.replay_incidents / (c.scoring_instances * nArms * taus)) + " seeds each" : "")),
+    fact(c.scoring_instances, "scoring instances replayed: faults a user could notice, recorded once on the emulated network and kept apart from the tuning data" + (Object.keys(bank).length ? " (bank: " + Object.entries(bank).map(([k, v]) => v + " " + k).join(", ") + ")" : "")),
+    fact(c.live_incidents, "live incidents on the emulated network, used to check the replay (results/incidents_live.csv)"),
+    c.exploratory_incidents ? fact(c.exploratory_incidents.toLocaleString("en-GB"), "exploratory replay incidents with model arms, kept apart from the registered comparison") : [],
+    R && R.n_incidents ? fact(Number(R.n_incidents).toLocaleString("en-GB"), "incidents read by the analysis" + (R.n_boot ? ", intervals from " + Number(R.n_boot).toLocaleString("en-GB") + " bootstrap resamples (seed " + R.seed + ")" : "")) : [],
+    fact(ev.tests_collected !== undefined ? ev.tests_collected : "n/a", ev.tests_collected !== undefined ? "automated tests in the suite" + (ev.tests_passed !== undefined ? ", " + ev.tests_passed + " passed" : "") + (ev.date ? " on " + ev.date : "") + (ev.command ? " (" + ev.command + ")" : "") + (ev.note ? ". " + ev.note : "") : "size of the test suite: not recorded in this build (demo/evidence.json is missing)"),
+    fact(c.embedded_incidents.toLocaleString("en-GB"), "incidents embedded in this page for the player: the first seed of every instance, arm and threshold. " + (c.inconsistent_traces ? c.inconsistent_traces + " of them have steps that do not add up to their recorded row and are flagged." : "The steps of every one add up to its recorded row.")));
+  const src = h("p", { class: "sub", style: "margin:0.8rem 0 0" }, "Built from: ", Object.entries(D.sources).filter(([, v]) => v).map(([k, v], i) => [i ? ", " : "", h("code", { text: k }), " (sha256 " + v + ")"]));
+  const dev = h("table", {}, h("thead", {}, h("tr", {}, ["#", "Date", "What changed", "Against", "Reason and evidence"].map(t => h("th", { text: t })))),
+    h("tbody", {}, D.deviations.map(d => h("tr", {}, h("td", { text: d.n }), h("td", { text: d.date, style: "white-space:nowrap" }), h("td", {}, inline(d.change)), h("td", {}, inline(d.against)), h("td", {}, inline(d.reason))))));
+  document.getElementById("view-evidence").replaceChildren(
+    h("section", { class: "block" }, h("h2", { text: "What backs the numbers" }), h("p", { class: "sub", text: "Everything on this page is read from files in the repository. Nothing is typed in by hand." }), facts, src),
+    h("section", { class: "block" }, h("h2", { text: "Known limits" }), h("p", { class: "sub", text: "What the results do not show." }), h("ul", { class: "plainlist" }, D.limits.map(t => h("li", { text: t })))),
+    h("section", { class: "block" }, h("h2", { text: "Reproduce" }), h("p", { class: "sub", text: "From the repository root. The recorded bank is in the repository, so no network lab is needed for these commands." }), h("div", { class: "cmds" }, D.reproduce.map(([cmd, what]) => [h("code", { text: cmd }), h("span", { text: what })]))),
+    h("section", { class: "block" }, h("h2", { text: "Deviations from the plan (" + D.deviations.length + ")" }), h("p", { class: "sub", text: "Every change against the work plan, the interim report or the design, from docs/DEVIATIONS.md. Entries are added, never edited." }), h("div", { class: "tablewrap" }, dev)));
+}
+
+// ---------- views, theme, start ----------
+function show(view) {
+  for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-selected", String(b.dataset.view === view));
+  for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === "view-" + view);
+  if (view !== "player") stop();
+  window.scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => { show(b.dataset.view); b.blur(); };
+function setTheme(t) { document.documentElement.setAttribute("data-theme", t); document.getElementById("theme").textContent = t === "dark" ? "Light" : "Dark"; try { localStorage.setItem("nd-theme", t); } catch (e) { /* storage is unavailable for a local file in some browsers */ } }
+document.getElementById("theme").onclick = e => { setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark"); e.target.blur(); };
+async function probe() {                                                  // is the local server there? Only asked when the page was served by it
+  if (!location.protocol.startsWith("http")) return;
+  try {
+    const resp = await fetch("api/health", { cache: "no-store" });
+    if (!resp.ok) return;
+    const info = await resp.json();
+    if (info.ok) { S.live = true; document.getElementById("mode").classList.add("live"); document.getElementById("modetext").textContent = "Live replay"; document.getElementById("mode").setAttribute("data-tip", "Registered arms are run now by the project's own code on the recorded measurements.\nModel arms always show their recorded trace."); }
+  } catch (e) { /* opened without the server: the embedded traces are used */ }
+}
+(async function start() {
+  const opts = Object.fromEntries(location.hash.replace(/^#/, "").split("&").filter(Boolean).map(p => { const [k, v] = p.split("="); return [k, v === undefined ? true : decodeURIComponent(v)]; }));
+  let saved = null; try { saved = localStorage.getItem("nd-theme"); } catch (e) { /* no storage */ }
+  setTheme(opts.theme || saved || "light");
+  document.getElementById("mode").setAttribute("data-tip", "Showing the traces recorded in the repository.\nRun: uv run python -m demo.serve to let the code decide again with any seed.");
+  drawResults(); drawEvidence();
+  await probe();
+  if (opts.fault) S.fault = opts.fault;
+  if (opts.inst !== undefined) { S.inst = Number(opts.inst); if (D.instances[S.inst]) S.fault = D.instances[S.inst].fault; }
+  if (opts.arm) S.arm = opts.arm;
+  if (opts.tau) S.tau = opts.tau;
+  normalise();
+  if (opts.cmp) S.cmp = opts.cmp;
+  if (opts.seed && S.live) S.seed = Number(opts.seed);
+  await refresh();
+  if (opts.step) go(opts.step === "end" ? lastPos() : Number(opts.step) - 1);
+  for (const v of ["results", "evidence"]) if (opts[v]) show(v);
+})();
+</script>
+</body>
+</html>

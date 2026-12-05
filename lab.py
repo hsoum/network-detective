@@ -2,6 +2,7 @@
 
 from __future__ import annotations                                   # type hints may name classes defined below
 import os                                                            # NIKA_HOME override from the environment
+import re                                                            # recognise docker's and the shell's own error lines
 import shlex                                                         # quote values passed to the NIKA command line
 import subprocess                                                    # docker and nika are external programs
 import time                                                          # wall-clock timing around every command
@@ -35,6 +36,16 @@ OSPF_FULL_NEIGHBOURS = {                                             # Full adja
 }
 SLOW_DNS_S = 0.3                                                     # healthy lookups take 0.004-0.022 s inside curl (RECON.md §2)
 SLOW_PAGE_S = 2.0                                                    # healthy page loads take 0.84-0.93 s (RECON.md §2)
+TAIL_CHARS = 400                                                     # how much of a failed command's output an error message keeps
+EXEC_FAIL_CODES = (125, 126, 127)                                    # docker's own exit statuses: could not run, could not invoke, program not found
+EXEC_FAIL_TEXT = re.compile(                                         # lines printed by docker or by the container's shell, never by a diagnostic command
+    r"^(?:Error response from daemon"                                # the docker daemon refused: container stopped, removed, paused ...
+    r"|Error: No such container"                                     # older docker wording for a removed container
+    r"|OCI runtime exec failed"                                      # the container runtime could not start the shell
+    r"|Cannot connect to the Docker daemon"                          # the docker service is not running
+    r"|error during connect"                                         # the docker client could not reach its daemon
+    r"|(?:/bin/)?(?:sh|bash|ash|dash): (?:line )?(?:\d+: )?\S+: (?:(?:command )?not found|Permission denied)\s*$)",  # the shell could not find or start a program
+    re.M)                                                            # each alternative is anchored at the start of a line
 
 
 def path_routers(pc: str) -> list[str]:                              # routers a request from this PC crosses, nearest first
@@ -95,6 +106,27 @@ class ExecResult:
     timed_out: bool                                                  # True when the command was killed at the timeout
 
 
+def exec_failure(r: ExecResult) -> str:                              # why this command did not run, "" when it did
+    """Reason a docker exec counts as not run (timeout, docker's exit statuses, docker or shell error text), else an empty string.
+
+    A command that ran and failed for its own reasons (dig exit 9, curl exit 28, ping exit 1, pgrep exit 1) is not a failure here."""
+    if r.timed_out:                                                  # killed at the docker exec budget, which is above every command's own time limit
+        return "docker exec timed out"                               # whatever it printed so far is not a complete answer
+    if r.exit_code in EXEC_FAIL_CODES:                               # docker or the shell could not start the program
+        return f"docker exec could not run the command (exit {r.exit_code})"  # 125, 126 or 127
+    found = EXEC_FAIL_TEXT.search(r.output)                          # docker's or the shell's own error line
+    return f"docker or shell error: {found.group(0).strip()[:80]}" if found else ""  # the line itself, or "" for a command that ran
+
+
+class ExecFailure(RuntimeError):                                     # raised when a command could not be run in a lab host
+    """A command did not run in its lab host (docker error, missing program, exec timeout): there is no result to read."""
+
+    def __init__(self, r: ExecResult, reason: str):                  # the failed call and why it counts as failed
+        self.host, self.command, self.exit_code, self.timed_out = r.host, r.command, r.exit_code, r.timed_out  # where, what, how it ended
+        self.reason, self.output_tail = reason, r.output[-TAIL_CHARS:]  # why, and the end of what was printed
+        super().__init__(f"{reason} on {r.host} (exit {r.exit_code}, timed out {r.timed_out}): {r.command!r} printed {self.output_tail!r}")  # one readable line
+
+
 class Lab:
     """One running NIKA session. Commands go through `docker exec` (≈0.15 s) rather than `nika exec` (≈1.2 s)."""
 
@@ -151,15 +183,18 @@ class Lab:
         try:                                                         # the counter is a plain integer
             return int(r.output.strip())                             # bytes
         except ValueError:                                           # interface missing or command failed
-            return 0                                                 # counts as no traffic; the tool records its own output
+            return 0                                                 # 0 marks an unreadable counter (a PC's real counter is never 0); run_tool refuses to measure with it
 
     # ---- what the user sees, and whether the network is healthy -------------------------------
-    def user_check(self, pc: str) -> UserCheck:                      # open web99.local the way a user would, from one PC
+    def user_check(self, pc: str) -> UserCheck:                      # open web99.local the way a user would, from one PC; ExecFailure when the check could not run
         cmd = ("ip -4 -br addr show dev eth0 | grep -q '\\.' && echo inet_ok; "   # does the PC still have an address?
                f"dig +tries=1 +time=3 +noall +answer +stats {WEB_NAME} 2>&1; echo ---; "   # name lookup: answer + query time
                "curl -s -o /dev/null -w 'code=%{http_code} dns=%{time_namelookup} conn=%{time_connect} total=%{time_total}' "
                f"--max-time 15 http://{WEB_NAME}/")                  # the page itself, with curl's phase timings
         r = self.exec(pc, cmd, timeout=25)                           # one docker exec for the whole check
+        reason = exec_failure(r) or ("" if "---" in r.output and "code=" in r.output else "user check printed no result")  # the echo and curl's -w line are always printed when the check runs
+        if reason:                                                   # the check did not run: that is not something the user saw
+            raise ExecFailure(r, reason)                             # no label, so no ticket and no verification result is made up
         label, dig_ms, code, t_dns, t_conn, t_tot = classify_user_check(r.output)  # label it
         return UserCheck(pc, label, label == "ok", dig_ms, code, t_dns, t_conn, t_tot, r.seconds, r.output)  # full record
 
@@ -169,15 +204,22 @@ class Lab:
                            capture_output=True, text=True, timeout=30)  # docker CLI call
         return [n for n in p.stdout.split() if n]                    # container names, empty list when the cables are plain
 
-    def probe(self) -> dict[str, bool]:                              # health of every part the design cares about (DESIGN §5)
+    def _ran(self, host: str, command: str, timeout: float) -> str:  # output of a health command that must have run
+        r = self.exec(host, command, timeout=timeout)                # one docker exec
+        reason = exec_failure(r)                                     # "" when the command ran
+        if reason:                                                   # could not look: neither healthy nor broken
+            raise ExecFailure(r, reason)                             # the caller decides whether to look again
+        return r.output                                              # what the command printed
+
+    def probe(self) -> dict[str, bool]:                              # health of every part the design cares about (DESIGN §5); ExecFailure when a look could not run
         items = {}                                                   # item name -> healthy?
         for pc in PCS:                                               # both users can open the page
             items[f"user:{pc}"] = self.user_check(pc).ok             # name + page within limits
         for router, want in OSPF_FULL_NEIGHBOURS.items():            # every router has its normal adjacencies
-            r = self.exec(router, "vtysh -c 'show ip ospf neighbor' | grep -c Full", timeout=15)  # count Full neighbours
-            items[f"ospf:{router}"] = r.output.strip().isdigit() and int(r.output.strip()) >= want  # at least the design count
-        items["named"] = "named" in self.exec("dns_server", "pgrep -a named || true", timeout=10).output  # resolver running
-        items["nginx"] = "nginx" in self.exec("load_balancer", "pgrep -a nginx || true", timeout=10).output  # web front running
+            full = self._ran(router, "vtysh -c 'show ip ospf neighbor' | grep -c Full", 15).strip()  # count Full neighbours
+            items[f"ospf:{router}"] = full.isdigit() and int(full) >= want  # at least the design count
+        items["named"] = "named" in self._ran("dns_server", "pgrep -a named || true", 10)  # resolver running
+        items["nginx"] = "nginx" in self._ran("load_balancer", "pgrep -a nginx || true", 10)  # web front running
         items["cables"] = not self.proxies()                         # no hidden fault proxy left on any link
         return items                                                 # caller compares two probes to find new failures
 

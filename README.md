@@ -34,7 +34,7 @@ The measured data is in `results/`, so the offline steps run without the lab. Ru
 repository root after `uv sync`.
 
 ```shell
-uv run pytest tests -q                                                    # 913 tests, about one minute
+uv run pytest tests -q                                                    # 1,159 passed, 3 skipped, 1 expected failure (17 live tests deselected), about two minutes
 uv run python -m experiments.check_leakage                                # tuning and scoring data are separate
 uv run python -m experiments.e4_replay --taus 0.7,0.8,0.9,0.95,schedule   # E4: replay every arm on the scoring incidents
 uv run python -m experiments.e6_sensitivity                               # E6: the seven sensitivity analyses (item 4 takes about 20 minutes)
@@ -44,6 +44,9 @@ uv run python report/make_tables.py                                       # page
 (cd slides && pdflatex deck && pdflatex deck)                             # the slides
 ```
 
+The analysis command above rewrites `results/analysis` with the registered arms (A, B, E, E x 0.5, E x 2, E x 3) only. The committed
+`results/analysis` also holds the exploratory model arms; to rebuild it exactly, add the `--extra` flags of the recipe below.
+
 The live measurements need the lab (Setup below) and take about ten hours on a laptop; every step
 resumes from its own output file if it is interrupted.
 
@@ -52,9 +55,65 @@ experiments/start_night_run.sh            # E1 bank, likelihood tables, E2 repai
 tail -f results/raw/chain.log             # progress; the last line is "CHAIN DONE"
 ```
 
-Arms C and D run on local models and need an NVIDIA GPU with 8 GB; see `agent/MODEL_ARMS.md`,
-section 3b, and `experiments/run_local_chain.sh`. Their answers are cached in
-`results/local_*/belief_cache.jsonl`, so the replay can be repeated without a GPU.
+A fresh E1 campaign counts the ticket PC among the affected users (DEVIATIONS 27), so it does not need `experiments.fix_bank_users` or
+`experiments.fix_outage_users`. Those two scripts exist for data recorded before 2026-12-05, such as the bank of 2026-11-12. Both print what
+they would change and write nothing unless `--apply` is given. `fix_bank_users` appends corrected lines and keeps the original ones;
+`fix_outage_users` rewrites `n_users`, the outage term and the total of the affected rows in place (the dry run prints every old and new
+value; the earlier tables are in the git history). Run them before E4, E6 and the analysis:
+
+```shell
+uv run python -m experiments.fix_bank_users                               # dry run: bank instances that are visible but list 0 users
+uv run python -m experiments.fix_bank_users --apply                       # appends one corrected line per instance to results/bank/instances.jsonl
+uv run python -m experiments.fix_outage_users results/local_chat/incidents_replay.csv results/local_kev/incidents_replay.csv \
+    results/claude_cli/incidents_replay.csv results/claude_cli_haiku/incidents_replay.csv \
+    results/claude_cli/lowtau/incidents_replay.csv results/claude_cli_haiku/lowtau/incidents_replay.csv   # dry run: tables of arms that cannot be replayed offline
+uv run python -m experiments.fix_outage_users --apply <the same six files>   # recompute their outage term and total from the corrected bank
+```
+
+The main replay (`results/incidents_replay.csv`) and E6 are not corrected by `fix_outage_users`: rerun E4, E6 and the analysis after the
+bank is corrected (the log of the 2026-12-05 rerun is `results/raw/recompute_20261205.log`). On the committed data all of this is done.
+
+## Reproducing the exploratory model arms
+
+These arms are exploratory and are not the registered test of H4 (Jev was not available): arms C and D on Qwen2.5-7B-Instruct
+(`results/local_chat/`) and on Kev-0.8B (`results/local_kev/`), and arm C on Sonnet 5.5 and Haiku 5.5 through the Claude Code command line
+on 26 incidents (`results/claude_cli/`, `results/claude_cli_haiku/`, and their `lowtau/` folders). They need hardware or access that the
+offline steps above do not: a GPU with 8 GB for the local models, a Claude Code subscription for the command-line arms. Details:
+`agent/MODEL_ARMS.md`, sections 3b and 3c.
+
+```shell
+setsid nohup experiments/run_local_chain.sh >> results/raw/local_chain.log 2>&1 < /dev/null &   # Qwen2.5-7B (llama.cpp container nd-llama) then Kev-0.8B (checkout in ~/nd-local/kev)
+uv run python -m experiments.e4_replay --arms C --taus 0.9 --n 1 --claude-cli-model claude-sonnet-5-5 \
+    --belief-cache results/claude_cli/belief_cache.jsonl --out-dir results/claude_cli          # 26 incidents, one replay per visible scoring instance
+uv run python -m experiments.e4_replay --arms C --taus 0.9 --n 1 --claude-cli-model claude-haiku-5-5 \
+    --belief-cache results/claude_cli_haiku/belief_cache.jsonl --out-dir results/claude_cli_haiku
+uv run python -m experiments.e4_replay --arms C --taus 0.5,0.6,0.7,0.8 --n 1 --claude-cli-model claude-sonnet-5-5 \
+    --belief-cache results/claude_cli/belief_cache.jsonl --out-dir results/claude_cli/lowtau   # lower thresholds, cached answers reused (same for Haiku)
+uv run python -m analysis --results results --out results/analysis \
+    --extra results/local_chat:C=C-qwen,D=D-logprob --extra results/local_kev:D=D-kev           # adds the local arms to every table and figure
+```
+
+The command-line arms cannot pin the sampling temperature, so a rerun without the cache can answer differently. The cached answers
+(`results/*/belief_cache.jsonl`, also for the local models) let the replay be repeated without a GPU or a subscription: run the same
+commands and the stored beliefs are used. The `lowtau/` folders are the same 26 incidents at τ = 0.5, 0.6, 0.7 and 0.8 with the cached
+answers (DEVIATIONS 25). After a rerun on a bank recorded before 2026-12-05, apply `fix_outage_users` to these tables as shown above.
+
+## Limits
+
+- The statistics describe one recorded bench: 26 visible scoring instances, each replayed 20 times with shared recorded measurements.
+  Replay-level intervals mostly reflect replay-to-replay variation; the instance-clustered analysis is wider and, for E against
+  E x 3, includes 0 (DEVIATIONS 30, `analysis/README.md`).
+- Live validation is small (54 incidents) and replay underestimates absolute live costs: no per-fault live mean lies inside its replay
+  interval (`results/analysis/tables/replay_vs_live.csv`). Replay supports comparisons between arms, not absolute cost.
+- `restored` means the ticket user's check passed after one of the agent's own repairs. The rest of the network may still carry new failures
+  (DEVIATIONS 28); the agent never undoes a repair.
+- The measurement-failure path (a command that did not run is retried once, then ends the incident; DEVIATIONS 29) was checked live once. A live check of 12 incidents on 2026-12-05 (four faults, arms A, B and E, `results/live_check_20261205/`) ran with the changed code: 12 restored, no measurement failure, `n_users` at least 1 on every row. No command failed during it, so the retry itself was not triggered on the live network; that branch is tested against stubs.
+- After a repair that changes the network without ending the incident, replay still serves observations recorded on the initial
+  state. 2.6% of the replays at threshold 0.9 run a test after a failed repair (81 of 3,120). The gap between E and A does not depend on
+  them; the size of the gap between E and B does (DEVIATIONS 31, `results/analysis/replay_limit.json`). Four live incidents had a failed
+  repair, too few to validate these paths.
+- H4 (Jev) was not run. The model arms above are substitutes and exploratory.
+- The user count of intermittent faults is a lower bound (DEVIATIONS 27).
 
 ## Setup
 

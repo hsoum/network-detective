@@ -5,8 +5,10 @@ likelihood tables built from that campaign, and arm A. Everything here is what D
 and §8 (E1) freeze; this file freezes the details DESIGN.md leaves open (exact commands, labels, thresholds).
 
 **Status (2026-10-14):** all seven modules and their tests are done; the tools, the E1 campaign and the tables were run live on one
-session (mini campaign and smoke test below). The full 60-instance E1 has not been run yet. One testbed problem affects it:
-`host_incorrect_gateway` heals itself within a minute (UNVERIFIED and known limits, item 1).
+session (mini campaign and smoke test below). **Update 2026-12-05:** the full E1 was run live on 2026-11-12 (60 instances, 4,500 runs, log
+`results/bank/campaign.log`; `results/README.md` and `docs/DATA.md` describe the files). The gateway fault no longer heals itself: the PC's
+`dhclient` is frozen during the fault (DEVIATIONS 11). A command that did not run is refused instead of labelled (DEVIATIONS 29) and the
+campaign counts the ticket PC among the affected users (DEVIATIONS 27). The sections below are the record of the 2026-10-14 session.
 
 | File | What it does |
 |---|---|
@@ -159,6 +161,10 @@ visible (`persisted`: up to 5 user checks on the ticket PC after the last tool),
 fails, starts a fresh session (`faults.reset.fresh_session`) and carries on with the new session id. At start-up it hardens
 the PCs (`lab.harden`; it refuses to run if that fails) and, if the network is not healthy, resets it first.
 One progress line per instance goes to the terminal and to `<out>/campaign.log`, which also records every session change.
+`n_users` is read with the ticket check, so a visible instance has at least 1 user (DEVIATIONS 27; a fresh E1 campaign no longer needs
+`experiments/fix_bank_users.py`, which only corrects the three instances recorded before the change). A measurement that could not run is
+retried once after 5 s; a second failure ends the instance (`INSTANCE FAILED` in the log), nothing is written for it and it is redone on
+resume (DEVIATIONS 29).
 
 **Files** (formats in docs/DATA.md; nothing is added to them):
 
@@ -246,7 +252,7 @@ Label coverage of the real outputs (the 4 healthy runs per tool of the cost tabl
 
 ## UNVERIFIED and known limits
 
-1. **`host_incorrect_gateway` heals itself.** Measured twice on a hardened session (the DHCP hook of `lab.harden` only protects
+1. **`host_incorrect_gateway` heals itself** (2026-10-14; resolved since: `dhclient` is frozen after injection, DEVIATIONS 11). Measured twice on a hardened session (the DHCP hook of `lab.harden` only protects
    `resolv.conf`). The PC holds a 60 s DHCP lease. NIKA's injection replaces the address and the default route by static ones, and
    neither the renewal (T1, 30 s) nor the rebind (T2, 52 s) then gives a new lease; when the old lease expires, `dhclient` removes
    the address and the routes, asks again, and the default route is back via the design's gateway 3–4 s later. The fault therefore
@@ -273,9 +279,13 @@ Label coverage of the real outputs (the 4 healthy runs per tool of the cost tabl
    hop (5 for the web), change `HOPS_WEB` and `HOPS_DNS` in `catalog.py` and nothing else.
 6. **Timings are wall-clock on a laptop shared with other labs.** Several NIKA sessions were running while these runs were taken;
    medians over many runs (E1) will be less noisy than the figures above.
-7. **The full E1 was not run.** The campaign was exercised live on `dns_service_down` (6 instances) and 1 healthy instance with
+7. **E1 status.** On 2026-10-14 the campaign was exercised live on `dns_service_down` (6 instances) and 1 healthy instance with
    K = 2, and offline with fakes for every branch (resume, failed injection, failed reset and fresh session, invisible fault,
-   fault that heals, unhardened testbed). The `fresh_session` branch has not been exercised against a real lab.
-8. **Empty output.** A command killed by its budget prints nothing; the parsers then answer with the tool's failure label,
-   except `tc_services` and `link_counters_path`, whose label sets cannot say "failed" and answer `ok`.
+   fault that heals, unhardened testbed). The full E1 (60 instances: 27 tuning, 27 scoring, 6 healthy; K = 5) ran on 2026-11-12 with 0
+   failed resets, so the `fresh_session` branch was still never exercised against a real lab.
+8. **Empty output.** Since DEVIATIONS 29 a command that did not run (docker exec timeout, exit 125, 126 or 127, a docker or shell error line,
+   nothing printed, an unreadable tx_bytes counter, missing lines) raises `tools.run.MeasurementError` and no label is produced. Four tools
+   whose silence is a real answer keep it: `resolv_conf`, `route_default` and `routes_path` at exit 0, `named_status` at exit 1. The
+   parsers themselves still map empty text to the tool's failure label (`tc_services` and `link_counters_path` to `ok`); `run_tool` no
+   longer passes them output that came from a failed command. A live check of 12 incidents on 2026-12-05 (four faults, arms A, B and E, `results/live_check_20261205/`) ran with the changed code: 12 restored, no measurement failure, `n_users` at least 1 on every row. No command failed during it, so the retry itself was not triggered on the live network; that branch is tested against stubs (DEVIATIONS 32).
 

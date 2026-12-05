@@ -208,9 +208,11 @@ injections (NIKA's `insert` takes about 85 s) dominate; plan for 4 to 5 hours.
   A change of FRR or of its timers changes the repair time of the three cable repairs.
 - `new_failures` is read from a probe taken after settling. A restart that makes the service fail for 10-20 s
   and then recovers (the OSPF fallback) leaves no new failure behind; its cost shows only in `settle_seconds`,
-  and only when the service was working before. Across all wrong attempts seen so far `new_failures` was empty.
-- `cleanup_seconds` and `rollback_*`: see "Columns" above. No attempt with a new failure has been observed,
-  so the cleanup timing path of `matrix.py` is tested offline only.
+  and only when the service was working before. In the full E2 matrix 17 of the 147 attempts left a new failure
+  (`results/repair_matrix.csv`).
+- `cleanup_seconds` and `rollback_*`: see "Columns" above. 17 attempts of the E2 matrix left a new failure and carry a
+  `cleanup_seconds` above 0; `rollback_seconds` is 0 in every row. The agent's clean-up step is an estimate built from these
+  seconds, not an executed operation (DEVIATIONS 28).
 - Two sessions running the campaign at the same time have not been tried.
 - In a fresh session the first `systemctl restart named` of a *healthy* resolver leaves the original process
   running next to the new one (seen once, not investigated further).

@@ -82,7 +82,8 @@ class FakeApi:                                                        # stand-in
             return None                                               # the fault is gone by the second look
         return check() if self.visible else None                      # the user's complaint, or nothing
 
-    def n_users(self, lab):                                           # same signature as faults.inject.n_users
+    def n_users(self, lab, seen=None):                                # same signature as faults.inject.n_users
+        self.calls.append(("n_users", seen))                          # record the ticket that was passed along
         return 2                                                      # two users affected
 
     def reset(self, lab, gt):                                         # same signature as faults.reset.reset
@@ -253,3 +254,64 @@ def test_cli_list_prints_the_real_plan_without_touching_the_lab(tmp_path, capsys
     bank.main(["--session", "NO-SUCH-SESSION", "--list", "--only", "healthy", "--out", str(tmp_path)])  # print the plan again
     marks = [line.split()[0] for line in capsys.readouterr().out.splitlines()]  # first word of each line
     assert marks == ["done"] + ["todo"] * 5                           # one done, five todo
+
+
+def test_n_users_gets_the_ticket_so_the_ticket_pc_counts(tmp_path):  # the ticket user check is handed to n_users
+    api = FakeApi()                                                   # a fake faults API that records what n_users receives
+    run(tmp_path, [FAULT], api, k=1)                                  # one visible instance
+    seen = [c[1] for c in api.calls if c[0] == "n_users"]             # the ticket argument of each n_users call
+    assert len(seen) == 1 and seen[0] is not None and seen[0].label == "dns_fail"  # the first abnormal user check was passed through
+
+
+def test_intermittent_fault_still_hurts_one_user(tmp_path):          # a visible ticket never ends with zero users
+    class Api(FakeApi):                                               # like the real n_users: the ticket PC counts without a second look
+        def n_users(self, lab, seen=None):                            # the other PCs look fine on this second look
+            return 1 if seen is not None else 0                       # only the ticket PC is hurt
+    run(tmp_path, [FAULT], Api(), k=1)                                # one visible instance
+    inst = read_instances(tmp_path)[0]                                # the written line
+    assert inst["visible"] is True and inst["n_users"] == 1           # visible implies at least the ticket user
+
+
+class FlakyLab(FakeLab):                                                                            # a lab where docker fails to run one command a given number of times
+    """Like FakeLab, but the first `fails` executions of ping_web answer with docker's own error."""
+
+    def __init__(self, fails=1, probe_fails=0, **kw):                                               # failed executions of the ping, failed health probes
+        super().__init__(**kw)                                                                      # the healthy answers
+        self.fails, self.probe_fails = fails, probe_fails                                           # what is left to fail
+
+    def exec(self, host, command, timeout=30):                                                      # same signature as Lab.exec
+        if command == catalog.command_for("ping_web", PC) and self.fails > 0:                       # the scripted failure
+            self.fails -= 1                                                                         # one less to go
+            return labmod.ExecResult(host, command, "Error response from daemon: container is not running\n", 0.01, 1, False)# docker could not run it
+        return super().exec(host, command, timeout)                                                 # the healthy answer
+
+    def probe(self):                                                                                # same name as Lab.probe
+        if self.probe_fails > 0:                                                                    # the scripted failure
+            self.probe_fails -= 1                                                                   # one less to go
+            raise labmod.ExecFailure(labmod.ExecResult(PC, "probe", "", 25.0, -1, True), "docker exec timed out")# the look could not run
+        return super().probe()                                                                      # a healthy probe
+
+
+def test_a_failed_measurement_is_retried_once_and_logged(tmp_path, monkeypatch):                    # one failed exec does not lose the instance
+    monkeypatch.setattr(bank, "RETRY_PAUSE_S", 0.0)                                                 # no pause in the test
+    n, logs = run(tmp_path, [FAULT], FakeApi(), k=2, lab=FlakyLab(fails=1))                         # the first ping fails once
+    rows = read_runs(tmp_path)                                                                      # what was written
+    assert n == 1 and len(rows) == 2 * len(catalog.TOOL_NAMES)                                      # every run is there, once
+    assert all(r["label"] == "ok" for r in rows if r["tool"] == "ping_web")                         # the retried run carries a measured label
+    assert sum("MEASUREMENT RETRY" in line and "ping_web" in line for line in logs) == 1            # the retry is in the campaign log
+
+
+def test_a_measurement_that_fails_twice_drops_the_instance(tmp_path, monkeypatch):                  # nothing is written from a failed measurement
+    monkeypatch.setattr(bank, "RETRY_PAUSE_S", 0.0)                                                 # no pause in the test
+    api = FakeApi()                                                                                 # records the reset
+    n, logs = run(tmp_path, [FAULT], api, k=1, lab=FlakyLab(fails=2))                               # the ping fails on the retry too
+    assert n == 0 and not (tmp_path / "instances.jsonl").exists() and not (tmp_path / "runs.jsonl.gz").exists()# no line, so a rerun measures it again
+    assert any("INSTANCE FAILED" in line and "MeasurementError" in line for line in logs)           # logged as a failed measurement
+    assert ("reset", True) in api.calls                                                             # the fault was undone
+
+
+def test_a_start_up_probe_that_cannot_run_goes_to_recovery(tmp_path):                               # could not look is not healthy
+    api = FakeApi()                                                                                 # records the reset
+    n, logs = run(tmp_path, [FAULT], api, k=1, lab=FlakyLab(fails=0, probe_fails=1))                # the first health probe cannot run
+    assert n == 1 and api.calls[0] == ("reset", False)                                              # a reset came first, then the campaign went on
+    assert any("network not healthy at start" in line and "lab_exec" in line for line in logs)      # and the log says why

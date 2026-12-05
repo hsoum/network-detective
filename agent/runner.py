@@ -160,7 +160,7 @@ def do_repair(run: Run, fault: str, stated: np.ndarray, conf: float) -> None:   
     if result.new_failures:                                                                             # the repair broke something that worked before
         run.new_failures += 1                                                                           # counted once per repair
         run.cost_damage += cleanup_s                                                                    # clean-up time c_dmg
-        add_step(run, "rollback", result.action, "cleanup", stated, 0.0, cleanup_s)                     # kind 'rollback' is the clean-up step (no agent rollback exists)
+        add_step(run, "rollback", result.action, "cleanup_estimated", stated, 0.0, cleanup_s)           # an ESTIMATED clean-up charge (c_dmg), nothing was executed; kind kept for old files
     if result.service_up:                                                                               # verified: the incident is over
         run.restored, run.t_restore, run.done = True, float(run.env.elapsed()), True                    # T_restore = injection to verified service
         return                                                                                          # nothing more to do

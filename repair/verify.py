@@ -5,7 +5,9 @@ from lab import Lab                                                             
 
 
 def verify(lab: Lab, pc: str) -> bool:                                                      # does the user on this PC reach web99.local right now?
-    """True when the user check on `pc` is ok: dig answers 10.200.0.7 and curl returns 200 within the limits of lab.py."""
+    """True when the user check on `pc` is ok: dig answers 10.200.0.7 and curl returns 200 within the limits of lab.py.
+
+    A check that could not run raises lab.ExecFailure instead of returning False: "could not look" is not "still broken"."""
     return lab.user_check(pc).ok                                                            # label "ok" is the definition of "service works" (DESIGN section 5)
 
 

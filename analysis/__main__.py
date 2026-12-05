@@ -245,9 +245,21 @@ def main(argv: list[str] | None = None) -> int:                          # optio
         ece_map = ece_by_arm_tau(steps, replay, H3_FIXED_ARMS)           # the registered arms of H3 only: E and E x k
     except ValueError:                                                   # unknown repair name
         ece_map = {}                                                     # H3 then has too few points
+    cl_comps = stats.clustered_planned(replay, tau, nb)                  # complementary analysis, added after the registered one
+    cl_arms = [{"arm": a, "tau": t, **stats.clustered_arm_mean(replay, a, t, n_boot=nb)} for a, t in arm_tab[["arm", "tau"]].itertuples(index=False)]  # clustered cost interval per point
+    n_inst = int(replay["instance_id"].nunique()) if "instance_id" in replay.columns else 0  # bank instances behind the replays
+    summary["clustered"] = {"label": "Complementary analysis added after the registered one: bootstrap resamples bank instances, not replays; exploratory, the registered intervals above are unchanged",  # what it is
+                            "unit": "bank instance (all replays of a drawn instance resampled together)", "n_instances": n_inst, "tau": tau,  # unit and size
+                            "planned_comparisons": [{k: v for k, v in c.items() if k != "instance_diffs"} for c in cl_comps],  # headline numbers
+                            "instance_diffs": {c["name"]: c["instance_diffs"] for c in cl_comps}, "arm_summary": cl_arms}  # per-instance differences and arm intervals
+    write_table(pd.DataFrame([{k: v for k, v in c.items() if k != "instance_diffs"} for c in cl_comps], columns=["name", "arm_x", "arm_y", "mean_diff", "lo", "hi", "n_instances", "n_favour_x", "n_favour_y", "n_ties", "wilcoxon_p", "p_holm"]), out / "tables" / "clustered_comparisons")  # complementary table
+    write_table(pd.DataFrame(cl_arms, columns=["arm", "tau", "n", "n_instances", "cost_mean", "lo", "hi"]), out / "tables" / "clustered_arm_summary")  # complementary table
     hyp = {"H0": stats.h0_cost(replay, tau="0.9", n_boot=nb), "H1": stats.h1_promise(replay), "H2": stats.h2_frontier(replay, n_boot=nb),  # verdicts at the frozen thresholds
            "H3": stats.h3_gap(replay, ece_map, n_boot=nb),               # correlation of ECE with the promise gap
            "H4": {"verdict": "not run: needs a model API key (DESIGN 11)", "reason": "Jev was not available; arms C and D on substitute models are exploratory (DEVIATIONS 21, 23)"}}  # pre-registered, not yet run
+    h3_arms = sorted({p["arm"] for p in hyp["H3"].get("points", [])})   # arms behind the H3 points
+    hyp["H3"]["n_independent_arms"] = len(h3_arms)                       # the points come from this many independent arms
+    hyp["H3"]["dependence_note"] = (f"The {hyp['H3']['n_points']} (arm, tau) points are dependent: they reuse the same incidents across thresholds and arms, so the bootstrap over points understates uncertainty. Independent arms: {len(h3_arms)}. Treat the interval as descriptive.")  # explicit caveat
     summary["hypotheses"] = hyp                                          # headline verdicts
     if extra_labels:                                                     # the same correlation with the extra arms, reported apart
         try:                                                             # a bad repair name must not stop the run

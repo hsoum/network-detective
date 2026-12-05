@@ -75,6 +75,6 @@ Sweeps follow the file: `a`, `b_vs`, `b_hh` × 0.5 and × 2 (pass the product as
 
 ## Not verified yet
 
-- `calibrate.py` has run only on synthetic data (its tests). `results/repair_matrix.csv` did not exist when this was written.
+- `calibrate.py` first ran on synthetic data (its tests). It has since run on the recorded bank and the E2 repair matrix: `results/calibration_v1.json`.
 - Provider prices are still null in `constants_v1.1.json`: fill the block of the model actually run into the next constants file (`agent/MODEL_ARMS.md` section 5b; `uv run python -m agent.llm --price-entry ...`).
-- The real `tools.likelihood.build_tables` output loads into `CostModel` and agrees with the tests' own builder (`tests/test_agent_real_tables.py`); real E1 numbers do not exist yet.
+- The real `tools.likelihood.build_tables` output loads into `CostModel` and agrees with the tests' own builder (`tests/test_agent_real_tables.py`); the real E1 bank (60 instances) and tables exist since 2026-11-12 (`results/bank/`, `results/tables_v1.json`).

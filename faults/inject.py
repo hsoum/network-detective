@@ -5,7 +5,7 @@ import re                                                            # read numb
 import time                                                          # wall-clock stamps and polling pauses
 from pathlib import Path                                             # location of the proxy helper next to this file
 from contracts import GroundTruth                                    # the record inject() returns
-from lab import Lab, UserCheck, PCS, DNS_IP, OSPF_FULL_NEIGHBOURS    # lab access and the intended design
+from lab import Lab, UserCheck, ExecFailure, PCS, DNS_IP, OSPF_FULL_NEIGHBOURS  # lab access, its "command did not run" error, and the intended design
 from faults.sampler import InstanceSpec, LINK_FAULTS                 # the incident to inject, and the faults that splice a proxy into a cable
 from faults.reset import reset, ospf_healthy, resume_dhclient        # cleanup after a failed injection; the OSPF half of the health probe; the undo of freeze_dhclient
 
@@ -48,7 +48,8 @@ def _sh(lab: Lab, host: str, command: str) -> str:                   # run a com
 
 def _check_named_dead(lab: Lab, spec: InstanceSpec) -> bool:         # dns_service_down
     """The resolver process is gone."""
-    return "named" not in _sh(lab, "dns_server", "pgrep -a named || echo NONE")  # pgrep prints nothing when it finds nothing
+    out = _sh(lab, "dns_server", "pgrep -a named || echo NONE")      # pgrep prints nothing when it finds nothing, so the echo prints NONE
+    return "NONE" in out and "named" not in out                      # pgrep itself said so; a command that did not run proves nothing
 
 
 def _check_wrong_resolver(lab: Lab, spec: InstanceSpec) -> bool:     # host_incorrect_dns
@@ -164,7 +165,10 @@ def inject(lab: Lab, spec: InstanceSpec) -> GroundTruth:             # public en
         raise InjectError(f"harden failed: {hardened}")              # refuse: faults would heal themselves
     resume_dhclient(lab)                                             # a DHCP client left stopped by a crashed run would change how this fault behaves: let it run again
     for look in range(PRE_LOOKS):                                    # a busy machine can make one user check slow, so look again before refusing
-        broken = [k for k, v in lab.probe().items() if not v]        # items that are not healthy right now
+        try:                                                         # a look that cannot run is not a healthy look
+            broken = [k for k, v in lab.probe().items() if not v]    # items that are not healthy right now
+        except ExecFailure as exc:                                   # docker could not run a health command
+            broken = [f"lab_exec: {exc.reason} on {exc.host}"]       # refuse like an unhealthy lab, after the same retries
         if not broken:                                               # the lab is healthy
             break                                                    # go on
         if look < PRE_LOOKS - 1:                                     # not the last look
@@ -200,7 +204,9 @@ def inject(lab: Lab, spec: InstanceSpec) -> GroundTruth:             # public en
 
 # ---- what the user sees --------------------------------------------------------------------------------------------
 def ticket(lab: Lab, pc: str, tries: int = 5, gap_s: float = 2.0) -> UserCheck | None:  # DESIGN 3.5: the user's complaint
-    """First abnormal user check on `pc` out of up to `tries`, `gap_s` apart; None when every check was fine (invisible fault)."""
+    """First abnormal user check on `pc` out of up to `tries`, `gap_s` apart; None when every check was fine (invisible fault).
+
+    A check that could not run raises lab.ExecFailure: it is neither a ticket nor a fine look."""
     for attempt in range(tries):                                     # up to five looks
         check = lab.user_check(pc)                                   # open web99.local the way a user would
         if not check.ok:                                             # the user would call now
@@ -213,7 +219,9 @@ def ticket(lab: Lab, pc: str, tries: int = 5, gap_s: float = 2.0) -> UserCheck |
 # An intermittent fault (random loss) can look fine on a second look; passing the ticket keeps the count consistent with it
 # (at least 1 user for a visible incident).
 def n_users(lab: Lab, seen: UserCheck | None = None) -> int:         # DESIGN 6.5: how many users the outage hurts
-    """Number of PCs whose user check is not ok right now; the PC of `seen` (the ticket) counts without a second check."""
+    """Number of PCs whose user check is not ok right now; the PC of `seen` (the ticket) counts without a second check.
+
+    A check that could not run raises lab.ExecFailure: an unreachable PC is not counted as a hurt user."""
     hurt = {seen.pc} if seen is not None and not seen.ok else set()  # the ticket PC was abnormal a moment ago
     for pc in PCS:                                                   # one check for every other PC
         if pc not in hurt and not lab.user_check(pc).ok:             # this PC is hurt right now

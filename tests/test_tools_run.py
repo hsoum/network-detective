@@ -33,13 +33,13 @@ rtt min/avg/max/mdev = 1.495/1.705/1.904/0.167 ms
 class FakeLab:                                                        # a stand-in for lab.Lab
     """Replays canned outputs per (host, command), with a fixed duration per call and a tx_bytes counter that grows by `grow` per read."""
 
-    def __init__(self, outputs: dict, seconds: float = 0.5, grow: int = 450):  # outputs: (host, command) -> text
-        self.outputs, self.seconds, self.grow = outputs, seconds, grow  # canned data
+    def __init__(self, outputs: dict, seconds: float = 0.5, grow: int = 450, code: int = 0):  # outputs: (host, command) -> text
+        self.outputs, self.seconds, self.grow, self.code = outputs, seconds, grow, code  # canned data, and the exit status of every command
         self.calls, self.tx = [], 1000                               # every exec call, and the fake counter
 
     def exec(self, host, command, timeout=30):                       # same signature as lab.Lab.exec
         self.calls.append((host, command, timeout))                  # remember what was asked
-        return ExecResult(host, command, self.outputs[(host, command)], self.seconds, 0, False)  # the record Lab.exec returns
+        return ExecResult(host, command, self.outputs[(host, command)], self.seconds, self.code, False)  # the record Lab.exec returns
 
     def tx_bytes(self, host, iface="eth0"):                          # same signature as lab.Lab.tx_bytes
         self.tx += self.grow                                         # the PC "sent" something between two reads
@@ -82,14 +82,14 @@ def test_traffic_tool_measures_tx_bytes_delta():                     # a PC test
 
 def test_abnormal_follows_label():                                   # a dead resolver process: empty pgrep output
     cmd = catalog.command_for("named_status", PC)                     # the exact command run_tool will send
-    lab = FakeLab({("dns_server", cmd): ""})                          # pgrep printed nothing
+    lab = FakeLab({("dns_server", cmd): ""}, code=1)                  # pgrep printed nothing and exited 1, as it does when no process matches
     r = run.run_tool(lab, "named_status", PC)                         # run the tool
     assert r.output == "== dns_server\n" and r.lines == 1            # only the header
     assert r.label == "down" and r.abnormal is True                   # no named process: down, and abnormal
 
 
 def test_sent_bytes_guards():                                        # no made-up traffic when a counter read failed
-    assert run.sent_bytes(0, 5000) == 0                              # failed first read (Lab.tx_bytes returns 0)
+    assert run.sent_bytes(0, 5000) == 0                              # failed first read (Lab.tx_bytes returns 0); run_tool itself raises before using such a pair
     assert run.sent_bytes(5000, 0) == 0                              # failed second read
     assert run.sent_bytes(5000, 4000) == 0                           # counter went backwards
     assert run.sent_bytes(5000, 5600) == 600                          # a normal delta

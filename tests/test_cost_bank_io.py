@@ -72,3 +72,11 @@ def test_the_readers_agree_with_the_tools_package_on_a_synthetic_bank(tmp_path):
     world = build_world(tmp_path / "w")                                                  # a bank in the documented format
     assert bank_io.read_instances(world["bank"]) == store.load_instances(world["bank"])  # same instances, same order
     assert bank_io.read_runs(world["bank"]) == store.load_runs(world["bank"])            # same runs, same order
+
+
+def test_corrected_line_with_extra_keys_replaces_the_original(tmp_path):                                # a corrected re-line with extra fields wins
+    rows = [{"instance_id": "a", "visible": True, "n_users": 0},                                        # as first recorded
+            {"instance_id": "a", "visible": True, "n_users": 1, "n_users_recorded": 0, "n_users_corrected_by": "x"}]  # appended correction
+    (tmp_path / "instances.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")  # the file
+    got = bank_io.read_instances(tmp_path)                                                              # read
+    assert len(got) == 1 and got[0]["n_users"] == 1 and got[0]["n_users_recorded"] == 0                 # newest line wins, extra keys kept

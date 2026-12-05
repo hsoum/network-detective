@@ -5,7 +5,7 @@ written by us, in our own words. This paper exists so that all four of us unders
 and why, and can answer questions at the defense. Read it, check it against the code and the
 numbers, then write the report yourselves from `report/FACTS.md`. Do not paste from here.
 
-State of the data: frozen 2026-11-12, live session `20261112-003622-68537a`, NIKA commit `6b4f58a`.
+State of the data: frozen 2026-11-12 and corrected 2026-12-05 (DEVIATIONS 27 to 30: user count of intermittent faults, so every cost rose by about 3 s; clustered analysis added), live session `20261112-003622-68537a`, NIKA commit `6b4f58a`.
 Every number below comes from a file under `results/`; section 12 says how to regenerate each one.
 Arms C and D on local and vendor models are in section 9; they are exploratory.
 
@@ -21,11 +21,11 @@ numbers. Section 13 is a glossary. Section 14 lists questions a jury may ask.
 3. We asked: which way of choosing the next test, and of deciding when to repair, restores service at the lowest total cost in seconds?
 4. We built the faults on an emulated campus network (NIKA), measured every test under every fault (E1) and every repair on every fault, wrong ones included (E2).
 5. We then replayed those measurements to compare six agents on exactly the same 520 incidents (E4), and checked the replay against 54 real incidents (E5).
-6. The agent that picks the test with the most information per second (arm E) is the cheapest: 82.8 s per incident, against 94.4 s for a fixed order (A) and 202.6 s for a decision tree (B).
+6. On this recorded bench the agent that picks the test with the most information per second (arm E) has the lowest mean cost: 85.6 s per incident, against 97.4 s for a fixed order (A) and 205.4 s for a decision tree (B).
 7. E uses 65% fewer tests than A (1.83 against 5.24) and makes fewer wrong repairs (2.4 per 100 against 5.1).
-8. Making the agent overconfident on purpose (E×2, E×3) raises wrong repairs to 8.9 and 12.0 per 100 and costs about 5 s more per incident.
+8. Making the agent overconfident on purpose (E×2, E×3) raises wrong repairs to 8.9 and 12.0 per 100. Its mean cost is 4 to 5 s higher, a gap that does not hold when the instance is the unit (section 8.2b).
 9. Two of our five predictions held (H0, H2), two did not (H1, H3), one could not be run as registered (H4). We report all of them.
-10. Replay ranks the agents correctly but under-states absolute cost: live incidents cost 1.1 to 4.3 times more.
+10. Replay ranks the agents correctly but under-states absolute cost: for 23 of the 27 arm-and-fault pairs live incidents cost 1.1 to 4.3 times more (section 8.6).
 
 ---
 
@@ -53,7 +53,7 @@ only when sure" keeps repairs safe, and at what cost?
 In research methodology this is called *pre-registration*. If you look at results first and then
 choose what to test, you will always find something that "works". So on 2026-10-14, before any
 scored incident existed, `docs/DESIGN.md` fixed the hypotheses and the exact rule that decides each
-one. Anything changed later is written in `docs/DEVIATIONS.md` with its date and reason (26 entries).
+one. Anything changed later is written in `docs/DEVIATIONS.md` with its date and reason (32 entries).
 
 | ID | Prediction in plain words | Rule that decides it (fixed in advance) |
 |---|---|---|
@@ -138,7 +138,8 @@ purpose: a real toolbox contains low-value checks, and a good agent should learn
 One repair per fault type. Every repair moves the network back toward its intended design (restore
 a file, remove an anomaly, restart a service). Consequences:
 
-- **No rollback.** Undoing a repair that restores intended state would re-create a bad state. The risk of a wrong repair is its side effects (a needless restart), and we measure them.
+- **No rollback.** Undoing a repair that restores intended state would re-create a bad state. The risk of a wrong repair is its side effects (a needless restart), and we measure them. The clean-up step in the incident record is an estimated charge taken from the repair matrix, not an executed operation (deviation 28).
+- **"Restored" is narrow.** It means the ticket user's check passed after one of the agent's own repairs. The rest of the network may still carry a new failure; live, only the reset between incidents cleans it up.
 - **Verify** = the user check after a settling wait. The wait is the 95th percentile of measured time-to-stable-service for that repair.
 - **New failure** = something healthy before the repair and broken after it (health probe on both PCs, OSPF adjacencies, DNS and web processes).
 - Loss, corruption and bottleneck share one physical repair (replace the faulty cable). So confusing them still restores service. We did not assume this; the repair matrix measured it (17 cases).
@@ -167,8 +168,8 @@ In words:
 $$C_{\mathrm{inc}} = \sum_k c(t_k) + \sum_j \big[c_{\mathrm{rep}}(r_j) + \mathbf 1[\text{new failure}_j]\,c_{\mathrm{dmg}}(r_j)\big] + c_{\mathrm{agent}} + \mathbf 1[\text{escalated}]\cdot 900 + \omega\,N_{\mathrm{users}}\,T_{\mathrm{restore}}$$
 
 The last term is the *outage term*: while the agent works, users wait. With ω = 1, one second of a
-waiting user weighs as much as one second of operator time. For arm E at τ = 0.9 the 82.8 s split
-as: tests 4.4, repairs 33.2, outage 45.2. **Most of the cost is waiting and repairing, not testing.**
+waiting user weighs as much as one second of operator time. For arm E at τ = 0.9 the 85.6 s split
+as: tests 4.4, repairs 33.2, outage 48.0. **Most of the cost is waiting and repairing, not testing.**
 That explains why saving tests only saves about 12 s against arm A.
 
 ### 5.3 The cost of one test
@@ -348,12 +349,14 @@ while changing constants. Seven analyses, results in section 8.5.
 
 | Arm | Mean cost, s [95% CI] | Tests | Wrong per 100 repairs | First repair correct | Escalated | Restored |
 |---|---|---|---|---|---|---|
-| A | 94.4 [86.7, 102.0] | 5.24 | 5.1 | 94.6% | 0% | 100% |
-| B | 202.6 [160.4, 246.5] | 1.68 | 6.3 | 93.7% | 6.5% | 93.5% |
-| E | 82.8 [76.1, 89.4] | 1.83 | 2.4 | 97.5% | 0% | 100% |
-| E×0.5 | 88.4 [81.5, 95.2] | 3.13 | 2.2 | 97.7% | 0% | 100% |
-| E×2 | 87.1 [80.1, 94.0] | 1.67 | 8.9 | 90.2% | 0% | 100% |
-| E×3 | 87.7 [80.5, 94.8] | 1.50 | 12.0 | 90.2% | 0% | 100% |
+| A | 97.4 [89.6, 105.2] | 5.24 | 5.1 | 94.6% | 0% | 100% |
+| B | 205.4 [163.3, 249.2] | 1.68 | 6.3 | 93.7% | 6.5% | 93.5% |
+| E | 85.6 [78.9, 92.3] | 1.83 | 2.4 | 97.5% | 0% | 100% |
+| E×0.5 | 91.3 [84.2, 98.2] | 3.13 | 2.2 | 97.7% | 0% | 100% |
+| E×2 | 89.9 [82.8, 96.9] | 1.67 | 8.9 | 90.2% | 0% | 100% |
+| E×3 | 90.5 [83.2, 97.8] | 1.50 | 12.0 | 90.2% | 0% | 100% |
+
+Source: `results/analysis/tables/arm_summary.csv`. The intervals resample the 520 replays; the 520 replays come from 26 recorded instances, so section 8.2b gives the intervals that resample instances.
 
 ![Cost by arm](../results/analysis/figures/cost_by_arm.png)
 
@@ -361,7 +364,7 @@ How to read it:
 
 - **E against A.** Same belief, different test choice. E needs 1.83 tests where A needs 5.24 (65% fewer; Rish et al. 2005 report 60–75% fewer probes for adaptive probing). E is also safer, because the tests it picks separate the faults better.
 - **B is cheap on tests and expensive overall.** It asks few questions (1.68) but its tree cannot ask again when the answer is ambiguous. It then escalates in 6.5% of incidents, 900 s each: bottleneck 28%, corruption 22%, OSPF 13%. On the other six faults B and E cost the same to within 0.1 s.
-- **Underconfident (E×0.5)** is as safe as E but runs 3.13 tests: it keeps testing when it already knows. Cost +5.6 s.
+- **Underconfident (E×0.5)** is as safe as E but runs 3.13 tests: it keeps testing when it already knows. Cost +5.7 s.
 - **Overconfident (E×2, E×3)** runs fewer tests and repairs too early. Wrong repairs rise from 2.4 to 8.9 and 12.0 per 100. Cost +4.3 and +4.9 s.
 
 Wrong repairs are counted **per 100 repairs**, not per 100 incidents. An agent that escalates
@@ -371,22 +374,50 @@ without repairing makes no wrong repair; per-incident counting would reward it f
 
 | Comparison | Mean difference, s [95% CI] | Adjusted p |
 |---|---|---|
-| E − A | −11.6 [−13.5, −9.9] | 5 × 10⁻⁶³ |
-| E − B | −119.8 [−160.0, −81.4] | 0.92 |
-| E − E×3 | −4.9 [−7.2, −2.8] | 8 × 10⁻⁸ |
-| E − E×0.5 | −5.6 [−6.3, −5.0] | 1 × 10⁻⁸⁵ |
+| E − A | −11.8 [−13.7, −10.1] | 5 × 10⁻⁶³ |
+| E − B | −119.8 [−160.0, −81.4] | not quoted (see below) |
+| E − E×3 | −4.9 [−7.2, −2.8] | 4 × 10⁻⁹ |
+| E − E×0.5 | −5.7 [−6.4, −5.1] | 1 × 10⁻⁸⁵ |
+
+Source: `results/analysis/tables/planned_comparisons.csv`.
 
 The statistics, in plain words:
 
 - **Bootstrap interval.** Redraw 520 incidents with replacement from our 520, recompute the mean difference, repeat 10,000 times, keep the middle 95%. No assumption that costs follow a bell curve, which they do not (a 900 s escalation is a huge outlier).
-- **Wilcoxon signed-rank test.** Asks whether one arm is cheaper *in most pairs*, using ranks, not sizes.
+- **Wilcoxon signed-rank test.** Asks whether one arm is cheaper *in most pairs*, using ranks, not sizes. When most pairs are ties it is unstable (see E − B below).
 - **Holm correction.** We run several tests; the more you run, the more likely one passes by chance. Holm makes each p-value stricter to compensate.
 
 **The E − B line is the one to understand.** The mean difference is large (−119.8 s) and its
-interval excludes 0, but p = 0.92. Not a contradiction: the two tools answer different questions.
-In most incidents B and E cost the same, so the rank test sees no systematic difference. In a few
-incidents B escalates and pays 900 s, which moves the mean a lot. The honest sentence is: "E is
-cheaper on average because B sometimes fails badly, not because E is a little cheaper every time."
+interval excludes 0, but its rank test is not worth quoting. In most incidents B and E take the same
+decisions and differ only by the measured CPU time of the agent, a few microseconds, so the rank test
+decides most pairs on noise. The p-value for E − B was 0.917 on 2026-11-12 and 0.65 on 2026-12-05 with
+the same mean difference and the same interval: it is not reproducible, so we do not quote it
+(deviation 30). The registered verdict uses the bootstrap interval, which is stable. The honest sentence
+is: "E is cheaper on average because B sometimes fails badly (an escalation costs 900 s), not because E
+is a little cheaper every time."
+
+**8.2b. The same comparisons with the instance as the unit (added after the registered analysis).**
+
+The 520 replays of an arm are 26 recorded instances × 20 replays, and the 20 replays of an instance share
+the same recorded measurements. They are not 520 independent networks. So we added, next to the registered
+analysis and without changing it, a version where the unit is the instance: differences are paired on
+the seed inside an instance, averaged per instance, and the bootstrap resamples the 26 instances
+(deviation 30). A per-instance difference below 0.05 s is called a tie: two arms that take the same
+decisions differ only by measured agent CPU time.
+
+| Comparison | Mean difference, s [95% CI over instances] | Instances favouring E / the other arm / ties | Holm p |
+|---|---|---|---|
+| E − A | −11.8 [−18.0, −6.6] | 20 / 6 / 0 | 4.0 × 10⁻⁵ |
+| E − B | −119.8 [−212.2, −41.6] | 7 / 0 / 19 | 0.036 |
+| E − E×3 | −4.9 [−12.4, +0.1] | 4 / 9 / 13 | 0.97 |
+| E − E×0.5 | −5.7 [−8.3, −3.8] | 26 / 0 / 0 | 1.2 × 10⁻⁷ |
+
+Source: `results/analysis/tables/clustered_comparisons.csv`. What changes in what we may say:
+
+- E against A and against E×0.5 holds at instance level. A is cheaper than E on 6 of the 26 instances.
+- E against B: E and B take the same decisions on 19 of 26 instances. The whole average advantage comes from the 7 instances where B escalates.
+- E against E×3: the interval includes 0 and E×3 is cheaper on 9 instances. **"E is cheaper than E×3" does not hold at instance level.** The safety difference between them (2.4 against 12.0 wrong repairs per 100) is the finding, not the cost difference.
+- Conclusions describe this recorded bench of 26 instances, not networks in general.
 
 ### 8.3 Calibration
 
@@ -418,8 +449,8 @@ The manipulation did what it was built to do.
 
 How to talk about H1: the direction is as predicted (overconfidence breaks the safety promise) but
 our pre-registered rule was stricter than the data allow at τ = 0.9. We do not move the goalposts
-after seeing the result. For H3: 16 points from four arms is a small sample, and the wide interval
-says we cannot conclude either way.
+after seeing the result. For H3: 16 points from four arms is a small sample, the points reuse the same incidents across thresholds and arms
+(four independent arms), so the interval is descriptive, and its width says we cannot conclude either way.
 
 ![Safety against cost](../results/analysis/figures/safety_vs_cost.png)
 
@@ -428,16 +459,16 @@ says we cannot conclude either way.
 | Check | Result |
 |---|---|
 | each of 14 constants moved low and high, one at a time (29 runs) | E is cheapest in all 29; the order of the other arms changes in 7 |
-| escalation time 300 / 1,800 s | E unchanged (it never escalates); B 118 / 329 s |
+| escalation time 300 / 1,800 s | E unchanged (it never escalates); B 121 / 332 s |
 | outage weight 0 / 0.1 / 10 | E cheapest each time |
-| reading by a model (R3) instead of a human (R2) | E 79.2 against 82.8; cheapest in both |
+| reading by a model (R3) instead of a human (R2) | E 82.1 against 85.6; cheapest in both |
 | all reading constants scaled together ×0 to ×8 | E cheapest up to ×4; at ×8 E×2 is 0.6 s cheaper, interval [−1.6, 2.9] (a tie) |
-| random error on every test cost (200 draws) | E cheapest in 91% of draws; the full order of six arms survives in 33% |
-| cost-dependent τ against fixed τ | no gain (82.82 against 82.79 at τ = 0.9) |
-| planning in 1–5 effort units instead of measured seconds | same order; every arm costs more (A +33.3 s, E +3.9 s) |
+| random error on every test cost (200 draws) | E cheapest in 91% of draws; the full order of six arms survives in 33.5% |
+| cost-dependent τ against fixed τ | no gain (85.66 against 85.63 at τ = 0.9) |
+| planning in 1–5 effort units instead of measured seconds | same order; every arm costs more (A +33.3 s, E +4.0 s) |
 | fragility of each choice | median cost error needed to flip E's chosen test: 23% |
 
-Reading: "E is cheapest" is robust. "The exact order of all six arms" is not; the tempered arms are
+Reading: "E has the lowest mean cost" holds in every check except the reading constants at ×8 (a tie with E×2) and 9% of the random draws. It is a statement about means on this bench, not about every instance (section 8.2b). "The exact order of all six arms" does not hold; the tempered arms are
 within a few seconds of each other. Claim the first, not the second. The scaled-reading check was
 added after the main results were seen (deviation 20), so it is a robustness check and is labelled
 as such. The schedule not helping is a negative result: the wrong-repair costs are close enough to
@@ -447,19 +478,20 @@ each other (31.7 to 73.9 s) that the per-repair thresholds end up near 0.9 anywa
 
 | Arm | Live mean (n = 18) | Replay mean (n = 520) | Live tests | Replay tests |
 |---|---|---|---|---|
-| A | 173.2 | 94.4 | 5.7 | 5.2 |
-| B | 279.9 | 202.6 | 1.8 | 1.7 |
-| E | 156.8 | 82.8 | 2.3 | 1.8 |
+| A | 173.2 | 97.4 | 5.7 | 5.2 |
+| B | 279.9 | 205.4 | 1.8 | 1.7 |
+| E | 156.8 | 85.6 | 2.3 | 1.8 |
 
 ![Replay against live](../results/analysis/figures/replay_vs_live.png)
 
 - Same order live and in replay: E, then A, then B. The sign of E − A agrees for 8 of 9 faults (not OSPF).
+- No per-fault live mean lies inside its replay interval (`replay_vs_live.csv`). For 23 of the 27 arm-and-fault pairs live is 1.1 to 4.3 times replay. B on `netem_random_loss` is 10.4 times (live 1,561.9 s against 150.0 s, two live incidents), and B on bottleneck, corruption and OSPF is below 1 (0.2 to 0.4) because replay includes escalations that the two live incidents did not hit.
 - Test and repair costs agree (E: tests 5.8 live against 4.4; repairs 34.4 against 33.2).
 - The gap is in the outage term: live time to restore is 71.1 s against 37.6 s for E.
 - On two traced incidents, the extra live time is the test harness's own user checks and health probes running on the clock (about 8 s before the agent starts and about 15 s around the repair). This was traced on two incidents only, not on all faults.
 
 Conclusion to state: **replay is valid for comparing arms, not for absolute cost.** With 2 live
-incidents per fault and arm, E5 can confirm an order, not estimate a mean precisely.
+incidents per fault and arm (54 in all), E5 can confirm an order, not estimate a mean precisely. The new live path that retries a failed measurement once (deviation 29) was checked by 12 more live incidents on 2026-12-05 (deviation 32): none of them met a failed command, so the retry itself is tested against stubs.
 
 ---
 
@@ -480,9 +512,9 @@ measured time of the model calls.
 
 | Arm | Mean cost, s [95% CI] | Tests | Wrong per 100 repairs | First repair correct | Escalated | ECE |
 |---|---|---|---|---|---|---|
-| E (reference) | 82.8 [76.1, 89.4] | 1.83 | 2.4 | 97.5% | 0% | 0.003 |
-| C, written probabilities | 1,333.4 [1,241.6, 1,423.0] | 7.99 | 83.2 | 29.8% | 62.1% | 0.786 |
-| D, letter probability | 1,071.1 [979.0, 1,162.4] | 1.16 | 79.5 | 30.2% | 49.8% | 0.780 |
+| E (reference) | 85.6 [78.9, 92.3] | 1.83 | 2.4 | 97.5% | 0% | 0.003 |
+| C, written probabilities | 1,361.6 [1,268.9, 1,451.2] | 7.99 | 83.2 | 29.8% | 62.1% | 0.786 |
+| D, letter probability | 1,104.3 [1,011.8, 1,196.2] | 1.16 | 79.5 | 30.2% | 49.8% | 0.780 |
 
 Both arms cost more than ten times arm E. The reason is visible per fault:
 
@@ -498,7 +530,7 @@ Two cautions. This is one small open model (7 billion parameters, compressed to 
 
 ### 9.2 Kev
 
-Kev-0.8B is a small open model that returns one probability per option, like Jev. On all 520 incidents, at every threshold, it ran the 20-test limit and handed over to a human. It never repaired anything. Mean cost 2,235.8 s [2,189.9, 2,281.8], the most expensive arm of the study.
+Kev-0.8B is a small open model that returns one probability per option, like Jev. On all 520 incidents, at every threshold, it ran the 20-test limit and handed over to a human. It never repaired anything. Mean cost 2,271.5 s [2,231.5, 2,311.8], the most expensive arm of the study.
 
 The reason: as served, Kev spreads its probability too evenly (in the smoke test its top cause never passed 0.66), so it never reaches even τ = 0.7. That is the opposite failure from Qwen: too cautious instead of too sure. The server flattens the model's raw probabilities by default (a calibration temperature of 2.35); a run with the raw probabilities was not done.
 
@@ -512,17 +544,17 @@ To see whether the Qwen result is about small models or about language models in
 
 | Arm, τ = 0.9, same 26 incidents | Mean cost (s) | Tests | Wrong repairs | First repair correct | Escalated |
 |---|---|---|---|---|---|
-| E (reference) | 85.7 | 1.73 | see §6.1 | 96.2% | 0 of 26 |
-| A (fixed order) | 95.2 | 5.12 | see §6.1 | 92.3% | 0 of 26 |
-| C on Sonnet 5.5 | 894.9 | 9.12 | 0 of 16 repairs | 16 of 16 | 10 of 26 |
-| C on Haiku 5.5 | 1,074.5 | 10.19 | 0 of 14 repairs | 14 of 14 | 12 of 26 |
-| C on Qwen2.5-7B | 1,406.8 | 8.08 | see above | 28% | 65% |
-| D-logprob on Qwen2.5-7B | 1,155.0 | 1.46 | see above | 27% | 54% |
+| E (reference) | 88.6 | 1.73 | 1 of 27 repairs | 96.2% | 0 of 26 |
+| A (fixed order) | 98.2 | 5.12 | 2 of 27 repairs | 92.3% | 0 of 26 |
+| C on Sonnet 5.5 | 936.3 | 9.12 | 0 of 16 repairs | 16 of 16 | 10 of 26 |
+| C on Haiku 5.5 | 1,115.4 | 10.19 | 0 of 14 repairs | 14 of 14 | 12 of 26 |
+| C on Qwen2.5-7B | 1,444.2 | 8.08 | 43 of 51 repairs | 28% | 65% |
+| D-logprob on Qwen2.5-7B | 1,191.7 | 1.46 | 49 of 60 repairs | 27% | 54% |
 
 - Sonnet 5.5 never made a wrong repair: all 16 repairs were right at the first attempt, mean stated confidence 0.92.
 - It escalated 10 of 26 incidents, all after the 20-test limit without reaching τ = 0.9: every bottleneck, loss and OSPF incident (3 each) and 1 of 2 corruption incidents.
 - On the five other faults it restored service every time; cost 21.9 s (host DNS) to 147.4 s (gateway, 7.3 tests).
-- Agent cost: 65.5 s of model time per incident (263 calls, 6.5 s each, no parse failure, no retry).
+- Agent cost: 65.4 s of model time per incident (263 calls, 6.5 s each, no parse failure, no retry).
 - Haiku 5.5 (`claude-haiku-5-5`, same 26 incidents, DEVIATIONS 24): no wrong repair either (14 of 14 right, mean confidence 0.91); 12 escalations, all after the 20-test limit: every bottleneck, corruption, loss and OSPF incident and 1 of 3 incast incidents. It solved the gateway fault in 1.0 test (37.1 s) where Sonnet used 7.3 (147.4 s). Model time 68.3 s per incident (291 calls, 6.1 s each, no parse failure). Source: `results/claude_cli_haiku/`.
 - Limits: 26 incidents, one replay per instance, no interval; each call carries the command line's own scaffolding tokens; sampling could not be pinned.
 
@@ -530,25 +562,25 @@ To see whether the Qwen result is about small models or about language models in
 
 | τ | Sonnet 5.5: cost (s) | tests | wrong / repairs | escalated | Haiku 5.5: cost (s) | tests | wrong / repairs | escalated | E: cost (s) |
 |---|---|---|---|---|---|---|---|---|---|
-| 0.5 | 220.1 | 1.3 | 10 / 36 | 1 | 116.9 | 0.5 | 5 / 31 | 0 | — |
-| 0.6 | 284.8 | 4.5 | 5 / 30 | 2 | 118.0 | 0.8 | 4 / 30 | 0 | — |
-| 0.7 | 520.7 | 5.5 | 1 / 23 | 5 | 128.3 | 1.4 | 3 / 30 | 0 | 85.3 |
-| 0.8 | 674.1 | 7.3 | 1 / 20 | 7 | 154.5 | 2.9 | 3 / 30 | 0 | 85.5 |
-| 0.9 | 894.9 | 9.1 | 0 / 16 | 10 | 1,074.5 | 10.2 | 0 / 14 | 12 | 85.7 |
+| 0.5 | 223.4 | 1.3 | 10 / 36 | 1 | 120.2 | 0.5 | 5 / 31 | 0 | — |
+| 0.6 | 326.3 | 4.5 | 5 / 30 | 2 | 121.3 | 0.8 | 4 / 30 | 0 | — |
+| 0.7 | 562.2 | 5.5 | 1 / 23 | 5 | 131.9 | 1.4 | 3 / 30 | 0 | 88.2 |
+| 0.8 | 715.5 | 7.3 | 1 / 20 | 7 | 159.2 | 2.9 | 3 / 30 | 0 | 88.4 |
+| 0.9 | 936.3 | 9.1 | 0 / 16 | 10 | 1,115.4 | 10.2 | 0 / 14 | 12 | 88.6 |
 
 - Same 26 incidents; E has 1 wrong repair in 27 at each of its thresholds. τ = 0.5 and 0.6 are not thresholds of the frozen design (DEVIATIONS 25).
 - Haiku restores all 26 incidents at every threshold from 0.5 to 0.8; its wrong repairs are on OSPF (3), loss (1) and corruption (1) at τ = 0.5.
 - Sonnet at τ = 0.5: 6 of its 10 wrong repairs are on the three gateway incidents (one escalates after three failed repairs), 3 on OSPF, 1 on bottleneck.
 - Wrong repairs against the promise 1 − τ: Haiku 3 of 30 at τ = 0.8 (promise 20%) and 5 of 31 at τ = 0.5 (promise 50%); Sonnet 10 of 36 at τ = 0.5.
 
-Reading: the threshold is a dial between two costs. Too high for a cautious model and it pays in hand-overs; too low and it pays in wrong repairs. Haiku at τ = 0.8 drops from 1,074.5 s to 154.5 s and restores every incident, still about 70 s above arm E. Arm E barely moves with τ (85.3 to 85.7 s) because its belief is sharp either way. The best τ therefore depends on the model's calibration, which is the link between this side experiment and H1. Choosing τ after seeing these 26 incidents would be tuning on the test set; a fair comparison would pick it on tuning incidents.
+Reading: the threshold is a dial between two costs. Too high for a cautious model and it pays in hand-overs; too low and it pays in wrong repairs. Haiku at τ = 0.8 drops from 1,115.4 s to 159.2 s and restores every incident, still about 70 s above arm E. Arm E barely moves with τ (88.2 to 88.6 s) because its belief is sharp either way. The best τ therefore depends on the model's calibration, which is the link between this side experiment and H1. Choosing τ after seeing these 26 incidents would be tuning on the test set; a fair comparison would pick it on tuning incidents.
 
-Reading: the large model fails in the opposite way from the small one. Qwen was sure and wrong. Sonnet is careful and right when it acts, but on loss, bottleneck and OSPF faults it never becomes 90% sure, so it runs all 20 tests and hands over. Its confidence when it repairs (0.92) matches its success (16 of 16), which is what calibration means. It still costs about ten times arm E, because arm E has the measured likelihood tables and knows which test separates loss from a bottleneck; the model has to guess that from text. With 26 incidents this is an observation, not a measured rate.
+Reading: the large model fails in the opposite way from the small one. Qwen was sure and wrong. Sonnet is careful and right when it acts, but on loss, bottleneck and OSPF faults it never becomes 90% sure, so it runs all 20 tests and hands over. Its confidence when it repairs (0.92) matches its success (16 of 16), which is what calibration means. It still costs about ten times arm E (936.3 s against 88.6 s on the same 26 incidents), because arm E has the measured likelihood tables and knows which test separates loss from a bottleneck; the model has to guess that from text. With 26 incidents this is an observation, not a measured rate.
 
 The smaller vendor model, Haiku 5.5, behaves the same way as Sonnet: right every time it repairs, and unable to reach 90% on the link and routing faults. So the pattern is not about one model's size. The two vendor models are careful and stuck; the small open model is sure and wrong.
 
 Whatever the final numbers, this is not H4. It is a different model pair, and must be presented as
-exploratory.
+exploratory. The commands to reproduce these arms are in the top-level `README.md`, section "Reproducing the exploratory model arms"; they need a GPU or a Claude Code subscription.
 
 ---
 
@@ -557,18 +589,21 @@ exploratory.
 1. **Reading constants** come from studies of menus and text, not command output. Swept, not solved.
 2. **Escalation time, operator rate and outage weight are assumptions.** E's cost does not depend on the first two.
 3. **Replay under-states absolute cost** (section 8.6).
-4. **26 scoring instances carry all 520 replays.** The intervals describe variation on those instances, not a fresh sample of networks. One small topology, single faults only.
+4. **26 scoring instances carry all 520 replays.** The registered intervals describe replay-to-replay variation on those instances, not a fresh sample of networks. The instance-clustered intervals (section 8.2b) are wider, and for E against E×3 they include 0. Conclusions describe this recorded bench. One small topology, single faults only.
 5. **Two faint corruption instances were invisible** and are excluded.
 6. **Three link faults share one repair**, which makes some wrong diagnoses harmless.
 7. **H1 and H3 not supported; H2 rests on one point.**
 8. **No head-to-head with published agents.** NIKA, AIOpsLab and RCACopilot report detection and root-cause accuracy; we report cost and wrong repairs after a repair is applied. Different measures on different incidents.
-9. **"Incast" on this scenario is a delay plus a rate cap**, not a real many-to-one burst. We keep NIKA's name and say what it is.
+9. **Live validation is small** (54 incidents) and the new path for a command that did not run (retry once, then end the incident) was not triggered in the 12 live incidents of 2026-12-05, where no command failed (deviations 29 and 32).
+10. **"Restored" is not "the whole network is healthy"**: a repair can leave a new failure that only the next reset removes (deviation 28).
+11. **The user count of an intermittent fault is a lower bound** (deviation 27: three instances corrected to 1 user).
+12. **"Incast" on this scenario is a delay plus a rate cap**, not a real many-to-one burst. We keep NIKA's name and say what it is.
 
 ---
 
 ## 11. Deviations from the plan
 
-26 entries in `docs/DEVIATIONS.md`. The ones a jury is most likely to ask about:
+32 entries in `docs/DEVIATIONS.md`. The ones a jury is most likely to ask about:
 
 | # | Change | Reason |
 |---|---|---|
@@ -580,6 +615,11 @@ exploratory.
 | 14 | published reading constants; in-house study withdrawn | our own team is not a reference sample |
 | 20 | extra reading-scale analysis | added after results; labelled as such |
 | 21 | C and D on local models | no API keys |
+| 27 | user count of intermittent faults corrected | the outage term was 0 for three visible instances; every cost rose by about 3 s, no verdict changed |
+| 28 | clean-up step is an estimate; meaning of "restored" | nothing is undone by the agent |
+| 29 | a command that did not run is not an observation | a docker failure must not read as a healthy network |
+| 30 | clustered analysis; the E − B rank-test p-value is not quoted | the replays are 26 instances, not 520 networks |
+| 31 | replay limit on failed repairs measured: 2.6% of replays exposed; E − A unaffected, the size of E − B not established without them | after a failed repair, replay still serves initial-state observations |
 
 Keeping this log is itself part of the method: the reader can see what was planned, what changed,
 and that no change was made to rescue a result.
@@ -593,8 +633,8 @@ and that no change was made to rescue a result.
 | live chain (about ten hours, laptop awake) | `experiments/start_night_run.sh` | bank, tables, repair matrix, calibration, live incidents |
 | replay | `uv run python -m experiments.e4_replay --taus 0.7,0.8,0.9,0.95,schedule` | `results/incidents_replay.csv` |
 | sensitivity | `uv run python -m experiments.e6_sensitivity` | `results/sensitivity/` |
-| statistics and figures | `uv run python -m analysis --results results --out results/analysis` | tables and figures |
-| unit tests | `uv run pytest tests -q` | 913 passed, 3 skipped, 1 expected failure |
+| statistics and figures | `uv run python -m analysis --results results --out results/analysis` (the committed output also has `--extra` arms, see README) | tables and figures |
+| unit tests | `uv run pytest tests -q` | 1,159 passed, 3 skipped, 1 expected failure (17 deselected live tests) |
 
 Code map: `faults/` (inject, reset), `tools/` (tests, parsers, bank, likelihood), `repair/` (repairs,
 verify, matrix, arm B), `cost/` (constants, costs, τ), `agent/` (belief, EIG, arms, runner),
@@ -639,7 +679,7 @@ Try to answer each aloud without looking. The section that holds the answer is i
 2. Which of your numbers are measured and which are assumed? [5.4]
 3. Why does arm E beat arm A when both have the same belief? [6.4, 8.1]
 4. Arm B runs the fewest tests after E×2 and E×3. Why is it the most expensive? [8.1]
-5. E − B has a large mean difference but p = 0.92. Explain. [8.2]
+5. E − B has a large mean difference, yet we do not quote its p-value. Explain. [8.2, 8.2b]
 6. What exactly does E×3 change, and why is that a clean experiment? [6.4]
 7. Why replay instead of running everything live? What does replay assume? [7.3]
 8. Live costs are almost twice replay costs. Does that invalidate your result? [8.6]

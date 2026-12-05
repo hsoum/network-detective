@@ -47,3 +47,17 @@ def test_hypothesis_table_is_three_columns_wide():
 def test_missing_threshold_is_an_error():
     with pytest.raises(ValueError, match="0.5"):                         # nothing to show
         mt.arm_table(summary(), "0.5")                                   # unknown threshold
+
+
+def test_a_missing_value_is_a_dash_not_nan():                            # an arm that never repaired has no wrong-repair rate
+    df = pd.DataFrame([{"arm": "D-kev", "tau": "0.9", "cost_mean": 2271.5, "cost_lo": 2231.5, "cost_hi": 2311.8, "tests_mean": 20.0,  # an arm that only escalated
+                        "wrong_per_100_repairs": float("nan"), "first_repair_correct_rate": float("nan"), "escalation_rate": 1.0, "restored_rate": 0.0}])  # two undefined rates
+    text = mt.arm_table(df, "0.9")                                       # LaTeX of the arm table
+    assert "nan" not in text and text.count("--") >= 2                   # dashes where nothing can be computed
+
+
+def test_comparison_table_shows_the_instance_level_columns_when_given():  # the complementary analysis replaces the p-value column
+    planned = pd.DataFrame([{"name": "E vs B", "mean_diff": -119.8, "lo": -160.0, "hi": -81.4, "n_pairs": 520, "p_holm": 0.65}])  # registered row
+    clustered = pd.DataFrame([{"name": "E vs B", "lo": -212.2, "hi": -41.6, "n_favour_x": 7, "n_favour_y": 0, "n_ties": 19}])  # instance-level row
+    text = mt.comparison_table(planned, clustered)                       # LaTeX with both
+    assert "0.65" not in text and "7 / 0 / 19" in text and "$-$212.2" in text  # no unstable p-value, counts and instance interval shown

@@ -271,7 +271,7 @@ def test_new_failures_are_charged_as_damage_with_a_cleanup_step(model):         
     env = scripted(model, ticket="dns_slow", repairs={F2: {"up": True, "new_failures": ("ospf:r1",), "cleanup": 20.0}})  # restores but breaks OSPF
     res, steps = run_incident(env, make_arm_e(model), "0.4", model, meta(F2), result_cls=PlausibleResult, cpu_clock=TickClock())  # run
     assert res.new_failures == 1 and res.cost_damage_s == 20.0 and res.restored                         # counted once per repair, charged at the clean-up time
-    assert [s.kind for s in steps] == ["ticket", "repair", "verify", "rollback"] and steps[-1].cost_s == 20.0 and steps[-1].label == "cleanup"  # logged
+    assert [s.kind for s in steps] == ["ticket", "repair", "verify", "rollback"] and steps[-1].cost_s == 20.0 and steps[-1].label == "cleanup_estimated"  # logged as an estimated charge, not an executed operation
     assert res.cost_total_s == pytest.approx(res.cost_repairs_s + 20.0 + res.cost_agent_s + res.cost_outage_s)  # in the total
 
 
@@ -728,3 +728,23 @@ def test_run_batch_accepts_an_arm_factory_called_once_per_tau(world, data, model
         return ReplayEnv(None, None, world["calibration_dict"], inc["instance_id"], inc["seed"], data=data)  # recorded world
     rows = run_batch(factory, ["0.8", "0.9"], scoring_incidents(world, 1)[:3], make_env, model, "replay", tmp_path, result_cls=PlausibleResult, cpu_clock=TickClock())  # run
     assert calls == ["0.8", "0.9"] and len(rows) == 6                                                   # one call per tau, not per incident
+
+
+def test_replay_numbers_do_not_depend_on_the_cleanup_label(model):                                      # only the label changed: costs, total and step order are the same as before
+    env = scripted(model, ticket="dns_slow", repairs={F2: {"up": True, "new_failures": ("ospf:r1",), "cleanup": 20.0}})  # restores but breaks OSPF
+    res, steps = run_incident(env, make_arm_e(model), "0.4", model, meta(F2), result_cls=PlausibleResult, cpu_clock=TickClock())  # run
+    assert (res.cost_damage_s, res.restored, res.new_failures) == (20.0, True, 1)                       # numbers as recorded before the change
+    assert [(s.kind, s.cost_s) for s in steps[-2:]] == [("verify", steps[-2].cost_s), ("rollback", 20.0)]  # same kinds and costs, so old readers still work
+
+
+def test_a_failed_measurement_aborts_the_incident_without_a_belief_update(world):                   # a command that did not run is not evidence
+    import lab                                                                                      # the error class of a command that could not run
+    m = make_model(world)                                                                           # cost model
+    env = scripted(m)                                                                               # an incident that would need tests
+    def broken(tool):                                                                               # run_tool of an environment whose measurement failed twice
+        env.calls.append(("tool", tool))                                                            # remember the call
+        raise lab.ExecFailure(lab.ExecResult("pc", "cmd", "", 15.0, -1, True), f"{tool}: docker exec timed out")# no result
+    env.run_tool = broken                                                                           # install it
+    with pytest.raises(lab.ExecFailure):                                                            # the incident ends as a measurement failure, with no result row
+        run_incident(env, make_arm_e(m), "0.99", m, meta(), result_cls=PlausibleResult, cpu_clock=TickClock())# run
+    assert [c[0] for c in env.calls] == ["tool"]                                                    # one test asked, nothing after it: no further test, no repair on made-up evidence

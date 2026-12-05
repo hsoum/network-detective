@@ -1371,10 +1371,14 @@ def test_every_tool_has_a_healthy_case_and_it_is_ok():               # abnormal 
         assert parsers.parse(tool, output, "pc_1_1_1_1") == "ok", tool  # reads as ok
 
 
-def test_empty_output_never_raises_and_gives_a_catalogue_label():    # a killed command prints nothing: the parser must still answer
+def test_empty_output_is_never_ok():                                 # a killed command prints nothing: that is no evidence of health
     for tool in catalog.TOOL_NAMES:                                  # every tool
         for pc in ("pc_1_1_1_1", "pc_2_1_1_1"):                      # either ticket PC
-            assert parsers.parse(tool, "", pc) in catalog.LABELS[tool], tool  # some label of the tool's set
+            try:                                                     # a parser either answers with a label of its set or refuses
+                label = parsers.parse(tool, "", pc)                  # nothing to read
+            except parsers.Unreadable:                               # refused: run_tool turns this into a MeasurementError
+                continue                                             # fine
+            assert label in catalog.LABELS[tool] and label != "ok", tool  # a label of the tool's set, and never ok
     assert parsers.parse("named_status", "== dns_server\n", "pc_1_1_1_1") == "down"  # the header alone means pgrep found nothing
 
 

@@ -1,0 +1,118 @@
+# Demo platform
+
+One page that shows the system working, for the defense and for anyone who opens the repository afterwards.
+
+## Open it
+
+- **Without anything installed:** open `demo/index.html` in a browser (double-click). It is a single file with
+  its style, script and data inside. It loads nothing from the internet.
+- **With live replay:** from the repository root run
+
+  ```
+  uv run python -m demo.serve
+  ```
+
+  and open the address it prints (`http://127.0.0.1:8765/`). The badge at the top right turns to
+  "Live replay". The seed box is then free: type any number, or press "Random seed", and the project's own
+  code (`agent/runner.py`, the same call as `experiments/e4_replay.py`) runs that replay incident on the spot.
+  Use `--port 0` if the port is taken.
+
+## The three tabs
+
+1. **Incident player.** Choose a fault, a recorded instance, an agent (arm) and a repair threshold. Step
+   through the incident: the ticket, each test with its expected information per second and the best other
+   test, the belief over the nine possible causes, the repair when the belief reaches the threshold, the
+   check of the user's service, and the cost split into its six terms. The real cause is shown at the end.
+   "Compare with" puts a second arm next to the first on the same incident.
+   Keys: left and right arrows step, space plays or pauses, Home and End jump.
+2. **Results.** Cost by arm at threshold 0.9 with both intervals (the registered one over replays and the
+   instance-clustered one), the hypothesis verdicts H0 to H4 as written in `summary.json`, safety against
+   cost, cost by fault, and replay against the live network.
+3. **Evidence.** How many incidents, instances and tests back the numbers, the known limits, the commands
+   to reproduce, and the full deviation log.
+
+The "Dark" button switches the theme.
+
+## How to read the player
+
+- The bars show the belief **after** the step on screen. The thin grey mark on each bar is the belief
+  before that step, and the red line is the repair threshold.
+- The cost columns grow step by step. At the last step they are exactly the row recorded in
+  `results/incidents_replay.csv`. The agent's own cost is only known at the end.
+- "Estimated clean-up charge" is a cost the model adds when a repair broke something else. It is an
+  estimate from the repair measurements; no clean-up action is executed.
+- Model arms (C and D) are tagged "Exploratory" with the model name. They always show their recorded trace,
+  also when the server runs, because the server never calls a model.
+
+## Where the numbers come from
+
+`demo/build.py` reads only recorded files and never recomputes a statistic:
+
+| Shown | Read from |
+|---|---|
+| Incident traces | `results/raw/steps/replay/*.jsonl` (and the same folder under `results/local_chat`, `local_kev`, `claude_cli*`) |
+| Incident costs and outcomes | `results/incidents_replay.csv` (one replay per instance, arm and threshold: the first seed) |
+| Results tab | `results/analysis/summary.json`, `results/analysis/tables/hypotheses.csv`, `per_fault_summary.csv` |
+| Live incidents | `results/incidents_live.csv` |
+| Instances and tickets | `results/bank/instances.jsonl` |
+| Deviations | `docs/DEVIATIONS.md` |
+| Size of the test suite | `demo/evidence.json` (optional, see below) |
+
+For every embedded incident the build checks that the step costs add up to the cost terms of its CSV row.
+An incident that fails this check is flagged in the player and counted on the Evidence tab.
+
+### `demo/evidence.json`
+
+The build does not run the tests. If this file exists, the Evidence tab shows its content:
+
+```json
+{"tests_collected": 1180, "tests_passed": 1159, "date": "2026-12-05", "command": "uv run pytest tests -q", "note": ""}
+```
+
+Only `tests_collected` is needed; the other keys are optional. Without the file the tab says that the count
+was not recorded.
+
+## Rebuild the page
+
+```
+uv run python -m demo.build
+```
+
+The build is deterministic: the same result files give the same `index.html`, byte for byte.
+
+**The step traces under `results/raw/` are not in git** (they are too large). On a fresh clone the build
+therefore stops with a message and leaves the committed `demo/index.html` as it is: that committed file is
+what a fresh clone opens. To rebuild, run `experiments.e4_replay` first so that the traces exist.
+The server does not need the traces: the bank, the repair matrix and the tables are in git, so
+`uv run python -m demo.serve` works on a fresh clone.
+
+## The server
+
+`demo/serve.py` uses only the Python standard library (`http.server`). It
+
+- listens on `127.0.0.1` only;
+- serves the page (`/`), a probe (`/api/health`) and one endpoint
+  (`/api/replay?instance=...&arm=...&tau=...&seed=...`);
+- checks every parameter against the known instances, the arms A, B, E, Ex0.5, Ex2, Ex3, the thresholds
+  0.7, 0.8, 0.9, 0.95 and schedule, and a seed between 0 and 2147483647; anything else gets a 400 answer;
+- reads `results/` and never writes there; it never touches the lab, Docker or the network.
+
+For a recorded seed the endpoint gives the same decisions and the same cost terms as the recorded row.
+Only the agent's own cost differs slightly, because it is CPU time measured during the run.
+
+## Tests
+
+```
+uv run pytest tests/test_demo_build.py tests/test_demo_serve.py -q
+```
+
+The build tests use a small invented results folder, so they run on a fresh clone. The two checks that
+need the real step traces are skipped when `results/raw/` is absent.
+
+## Files
+
+- `build.py`: reads the results and writes `index.html`.
+- `template.html`: the page without its data (style and script).
+- `serve.py`: the local server with the replay endpoint.
+- `index.html`: the built page.
+- `nika_demo.sh`: the separate live-lab demo script (not used by this page).

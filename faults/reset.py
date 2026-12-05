@@ -8,7 +8,7 @@ from dataclasses import dataclass                                    # plain rec
 from pathlib import Path                                             # location of the proxy helper next to this file
 from contracts import GroundTruth                                    # the record that says what was broken
 from faults.sampler import LINK_FAULTS                               # the faults that splice a proxy into a cable
-from lab import Lab, PCS, DNS_IP, OSPF_FULL_NEIGHBOURS, NIKA_BIN, NIKA_HOME  # lab access and the intended design
+from lab import Lab, ExecFailure, PCS, DNS_IP, OSPF_FULL_NEIGHBOURS, NIKA_BIN, NIKA_HOME  # lab access, its "command did not run" error, and the intended design
 
 NIKA_PROXY = Path(__file__).with_name("nika_proxy.py")               # helper that NIKA's interpreter runs for cable faults
 HEALTHY_TIMEOUT_S = 90                                               # how long the lab may take to pass the health probe after the reversal
@@ -167,15 +167,24 @@ def _quick_ok(lab: Lab) -> bool:                                     # the cheap
 
 # The slow user checks run only once the cheap items pass, so the time to heal is measured to a few seconds.
 def _wait_healthy(lab: Lab, timeout_s: float) -> tuple[bool, dict[str, bool]]:  # poll the health probe
-    """Poll until lab.probe() is all True or `timeout_s` has passed; returns (healthy, last probe)."""
+    """Poll until lab.probe() is all True or `timeout_s` has passed; returns (healthy, last probe).
+
+    A look that could not run (lab.ExecFailure) is neither healthy nor a verdict: polling goes on, and when the last look
+    cannot run either the answer is (False, {"lab_exec": False})."""
     deadline = time.monotonic() + timeout_s                          # stop polling here
     while True:                                                      # at least one look
-        if _quick_ok(lab):                                           # the cheap items are fine
-            probe = lab.probe()                                      # the full probe is the verdict
-            if all(probe.values()):                                  # everything healthy
-                return True, probe                                   # done
+        try:                                                         # a docker exec can fail or hang while the lab recovers
+            if _quick_ok(lab):                                       # the cheap items are fine
+                probe = lab.probe()                                  # the full probe is the verdict
+                if all(probe.values()):                              # everything healthy
+                    return True, probe                               # done
+        except ExecFailure:                                          # this look could not run
+            pass                                                     # not healthy yet; look again until the deadline
         if time.monotonic() > deadline:                              # out of time
-            return False, lab.probe()                                # one last full probe, to report what is still broken
+            try:                                                     # the last look may fail like the others
+                return False, lab.probe()                            # one last full probe, to report what is still broken
+            except ExecFailure:                                      # the lab cannot even be asked
+                return False, {"lab_exec": False}                    # not healthy; the caller falls back to a fresh session
         time.sleep(POLL_S)                                           # look again shortly
 
 

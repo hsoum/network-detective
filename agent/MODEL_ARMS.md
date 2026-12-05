@@ -3,8 +3,10 @@
 Arm C = a general language model giving a verbalised top-3 belief (control). Arm D = TypeSafe's Jev answering one typed choice
 question (contribution). Both are *belief providers*: `provider.belief(ticket, history)` returns
 `(belief over MUST_FAULTS, tokens_in, tokens_out, latency_s)`, the contract `ModelArm` (agent/arms.py) calls.
-Everything works today with a mock; real APIs switch on when keys appear in the environment. No key existed when this was written,
-so **nothing here has been run against a real vendor API with credentials** (see section 7).
+Everything works with a mock; real APIs switch on when keys appear in the environment. No key existed when this was written and none
+has appeared since, so **nothing here has been run against a real vendor API with credentials** (see section 7). H4 (Jev) is therefore
+not run. The arms that did run are substitutes and exploratory: Qwen2.5-7B and Kev-0.8B on a local GPU (section 3b) and Sonnet 5.5 and
+Haiku 5.5 through the Claude Code command line on 26 incidents (section 3c; DEVIATIONS 21, 23 to 25).
 
 | File | What it is |
 |---|---|
@@ -153,6 +155,17 @@ replays the stored belief, tokens and the original latency, so costs and rows ar
 
 A local Jev-compatible model is a different model from TypeSafe's Jev, so results from it must be labelled with its own name (the `local-kev:<model>` tag does this) and never reported as Jev.
 
+## 3c. Vendor models through the Claude Code command line (no API key)
+
+`agent/claude_cli.py` sends the arm C question through `claude -p` (subscription, no key). The prompt, the top-3 parser and the one
+correction retry are those of the local verbal source; only the transport changes. The call is bare: our system prompt, no tools, no
+settings, no MCP servers, no skills, an empty working folder (`~/nd-local/claude-cwd`). Rows are tagged `claude-cli:<model>`. Limits,
+logged with every row: the command line adds its own scaffolding tokens to each call and the sampling temperature cannot be set, so a
+rerun can answer differently; the cached answers in `belief_cache.jsonl` are what makes the replay repeatable. Flag:
+`python -m experiments.e4_replay --arms C --claude-cli-model claude-sonnet-5-5 ...`. Results: `results/claude_cli/` (Sonnet 5.5),
+`results/claude_cli_haiku/` (Haiku 5.5) and their `lowtau/` folders. The exact commands to reproduce them are in the top-level
+`README.md`, section "Reproducing the exploratory model arms".
+
 ## 4. How the two arms differ from each other (and from the Bayes arms)
 
 - Same evidence and options for C and D (`test_jev_sees_exactly_the_evidence_and_options_arm_c_sees`): ticket, up to 40 lines per
@@ -219,11 +232,11 @@ Haiku 5.5 costs 0.50 / 2.50 above 100K prompt tokens; our prompts stay far below
   Jev 0.021 s, Haiku 5.5 0.058 s, Sonnet 5.5 1.15 s, Opus 5.5 2.30 s per incident. For scale, the design charges at least 1.2 s of reading
   effort for a single test before any running time (DESIGN §6.3), so arm C's whole-incident bill is of the order of one test on a
   mid-size model and negligible for Jev. (The cost model counts tokens, not the seconds a call takes.)
-- Whole experiment: E4 has 540 incidents per arm per tau, tau in {0.7, 0.8, 0.9, 0.95} (the schedule adds a fifth), so 2,160 incident-runs
-  for one arm at n = 5: claude-sonnet-5-5 2,160 * 0.016 = 34.56 USD, claude-opus-5-5 69.12 USD, claude-haiku-5-5 1.73 USD, Jev 0.64 USD.
-  Different tau values replay the same early states, so a belief cache could remove up to three quarters of these calls (not built).
+- Whole experiment: E4 has 520 incidents per arm per tau, tau in {0.7, 0.8, 0.9, 0.95} (the schedule adds a fifth), so 2,080 incident-runs
+  for one arm at n = 5: claude-sonnet-5-5 2,080 * 0.016 = 33.28 USD, claude-opus-5-5 66.56 USD, claude-haiku-5-5 1.66 USD, Jev 0.61 USD.
+  Different tau values replay the same early states, so the belief cache (`--belief-cache`, section 3b) can remove up to three quarters of these calls.
 
-## 5b. Connecting to `cost/model.py` and the runner (four things to do)
+## 5b. Connecting to `cost/model.py` and the runner (four things; items 2 to 4 are done, see their status lines)
 
 1. **Prices.** `CostModel.agent_cost(tokens_in, tokens_out, cpu_s, provider)` reads one price per provider name from
    `cost/constants_v1.json` (`providers.anthropic`, `providers.openai`, `providers.jev`), all `null` today, and the file is frozen.
@@ -232,7 +245,7 @@ Haiku 5.5 costs 0.50 / 2.50 above 100K prompt tokens; our prompts stay far below
    `uv run python -m agent.llm --price-entry anthropic claude-sonnet-5-5` and `uv run python -m agent.jev --price-entry` print
    `{"usd_per_mtok_in": ..., "usd_per_mtok_out": ..., "price_date": "2026-10-14", "source": "..."}` ready to paste. The price must
    belong to `ND_LLM_MODEL`; `provider.stats()["model"]` records which model answered.
-2. **History format (mismatch found, blocks arms C and D until fixed).** These providers take the contract of the brief:
+2. **History format (done).** These providers take the contract of the brief:
    `ticket` = the text the user saw and `history` = `[(tool, command, raw_output, label), ...]`. The current
    `agent/arms.py` `ModelArm.stated_belief` passes `ticket = history[0][1]`, the ticket *label*, and `history[1:]` as `(name, label)` pairs,
    because `agent/runner.py` keeps only `(tool, result.label)` (lines 105, 144 and 180 when this was written). A pair carries no evidence text, so the
@@ -240,16 +253,18 @@ Haiku 5.5 costs 0.50 / 2.50 above 100K prompt tokens; our prompts stay far below
    already exist: per test keep `(tool, tools.catalog.command_for(tool, ticket_pc), result.output, result.label)` (`ToolResult.output`
    is the raw text), and for the ticket the raw user-check text (`ticket_output` in `results/bank/instances.jsonl`, DATA.md; the
    `Environment` protocol has only `ticket_label()` today, so it needs one more method, e.g. `ticket_text()`), then hand both to
-   `provider.belief`. The Bayesian arms keep using labels.
+   `provider.belief`. The Bayesian arms keep using labels. Status: the runner now keeps `(tool, command, raw output, label)` per test and the
+   raw ticket text (`ticket_output()` of the environment), which is what arms C and D read in the recorded runs.
 3. **Pass the order seed and log the call record.** `ModelArm.stated_belief` calls `belief(ticket, rest)` without `order_seed`, which
-   keeps the fixed `MUST_FAULTS` order, so position bias would stay in the calibration measurement. The runner knows the incident seed
+   kept the fixed `MUST_FAULTS` order, so position bias would have stayed in the calibration measurement. Status: done; the runner passes
+   `order_seed=(seed, step)` to model arms (`wants_order_seed`). The runner knows the incident seed
    (`meta["seed"]`) and the step (number of observations so far): pass `order_seed=(seed, step)` through `stated_belief`, build the
    providers with `require_order_seed=True` for result runs, and write `provider.last_call` (order, seed, sampling, tokens, retry and
    parse-failure flags) into each step record.
 4. **Mock guard hook.** `ModelArm` takes its `provider` string (the price-list key) separately from the belief provider, and nothing
    in the runner calls the guard, so a mock run priced as "anthropic" would look like a real one. Add one line next to the existing
    fail-fast `model.agent_cost(0, 0, 0.0, arm.provider)` in `runner.py`: `arm.belief_provider.result_tag(allow_mock=args.allow_mock)`,
-   and store the returned tag (`anthropic:<model>`, `jev:jev-1.13.0`, `mock:<model>`) in the results so every row says what produced it.
+   and store the returned tag (`anthropic:<model>`, `jev:jev-1.13.0`, `mock:<model>`) in the results so every row says what produced it. Status: done; the runner calls `result_tag(allow_mock=...)` and rows carry `provider_tag`.
 
 ## 6. Decisions taken that you may want to overrule
 
@@ -265,7 +280,7 @@ Haiku 5.5 costs 0.50 / 2.50 above 100K prompt tokens; our prompts stay far below
 
 ## 7. What was and was not verified
 
-- Verified offline: 127 tests pass (`uv run pytest tests/test_agent_model_text.py tests/test_agent_llm.py tests/test_agent_jev.py`), including
+- Verified offline: 160 tests pass (`uv run pytest tests/test_agent_model_text.py tests/test_agent_llm.py tests/test_agent_jev.py`), including
   parsing edge cases, retry and fallback, counters, the mock guard, request payload shape, Jev response shapes, retries with a fake clock,
   and the real `urllib` path against a loopback server. `pyflakes` is clean.
 - Verified against the real SDKs without external network (3 tests, skipped until `uv sync --extra llm`): `test_agent_sdk_wire.py` points `anthropic` (1.9.0 as locked, and the latest 1.13.0)
@@ -277,8 +292,6 @@ Haiku 5.5 costs 0.50 / 2.50 above 100K prompt tokens; our prompts stay far below
 
 ## 8. Open items
 
-- A belief cache (`(ticket, history)` -> belief, tokens, latency) would make beliefs identical across tau on unpinnable models and
-  cut calls; it composes with these providers without changing them.
+- The belief cache is built (`--belief-cache`, section 3b): beliefs are identical across tau and calls are not repeated.
 - Exact zeros from Jev (and zeros from a top-3 that sums to 1 in arm C) make a repair on that cause unreachable and log-loss infinite.
   Floor or mix with uniform in `ModelArm` if the analysis needs finite log-loss; the providers report what the model said.
-- `agent/README.md` still lists arm D as "wired"; it could point here.

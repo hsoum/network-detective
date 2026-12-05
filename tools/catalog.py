@@ -12,6 +12,7 @@ HOPS_GATEWAY = 0                                                     # the gatew
 SLOW_RTT_MS = 50.0                                                   # healthy ping RTT averages 3-6 ms; the incast fault gives 304 ms, so 50 ms separates them
 SLOW_DIG_MS = lab.SLOW_DNS_S * 1000.0                                # a dig query slower than this is "slow" (healthy 0-22 ms, latency fault >= 500 ms)
 HEALTHY_QDISCS = ("fq_codel", "pfifo_fast", "noqueue", "mq", "fq", "pfifo")  # queueing disciplines a healthy container interface carries
+SILENT_EXIT = {"resolv_conf": 0, "route_default": 0, "routes_path": 0, "named_status": 1}  # tools whose command may print nothing as a real answer, and the exit status it then has; any other silence is a failed measurement
 
 
 @dataclass(frozen=True)                                              # frozen: the catalogue cannot change while a campaign runs

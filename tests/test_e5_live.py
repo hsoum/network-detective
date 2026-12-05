@@ -5,12 +5,13 @@ import dataclasses                                                              
 import re                                                                                               # command lines of the SOP
 from pathlib import Path                                                                                # file-system paths
 from types import SimpleNamespace                                                                       # a tiny ticket stand-in
+import lab as labmod                                                                                    # the error of a command that could not run
 import pytest                                                                                           # fixtures, raises
 from agent.arms import make_arm_a, make_arm_e                                                           # the real arms, run on fake environments
 from contracts import MUST_FAULTS, GroundTruth                                                          # the nine faults and the ground-truth record
 from faults.sampler import bank_plan, make_instance                                                     # E1 plan (seed collision check) and the incident sampler
 from tools.bank import FaultsApi                                                                        # the five faults/ calls, as a record
-from agent_synth import PlausibleResult, ScriptedEnv, TICKET_OF, TOOLS, build_world, make_model         # synthetic world and scripted environment
+from agent_synth import PlausibleResult, ScriptedEnv, SIGNATURE, TICKET_OF, TOOLS, build_world, make_model         # synthetic world and scripted environment
 from experiments.e5_live import E5_SEED_BASE, main, plan_incidents, run_e5                              # under test
 
 REPO = Path(__file__).resolve().parent.parent                       # repository root
@@ -33,11 +34,12 @@ class TickClock:                                                    # fake CPU c
 class Rig:                                                          # all fakes of one run, with a shared event log
     """Fake lab, faults api and environments. Knobs: invisible faults, scripted reset results, faults whose arm raises."""
 
-    def __init__(self, invisible=(), resets=(), raise_on=(), interrupt_on=()):  # faults that nobody notices, reset results in order, faults whose env raises
+    def __init__(self, invisible=(), resets=(), raise_on=(), interrupt_on=(), unmeasurable=(), breaks=()):  # faults that nobody notices, reset results in order, faults whose env raises, cannot be measured, or whose repair breaks something
         self.events, self.specs, self.sessions = [], [], []         # ("inject"|"reset"|"ticket"|...), injected specs, session id used at each inject
         self.invisible, self.resets = set(invisible), list(resets)  # pop one reset result per reset call; True when the list is empty
         self.raise_on, self.interrupt_on = set(raise_on), set(interrupt_on)  # env.ticket_label raises RuntimeError / KeyboardInterrupt for these faults
         self.labs, self.fresh = [], 0                               # labs made, fresh sessions requested
+        self.unmeasurable, self.breaks = set(unmeasurable), set(breaks)  # env.run_tool raises lab.ExecFailure / the working repair leaves a new failure
         self.api = FaultsApi(self.inject, self.ticket, self.n_users, self.reset, self.fresh_session)  # the record the run uses
 
     def make_lab(self, session_id):                                 # session id -> fake lab
@@ -80,7 +82,19 @@ class Rig:                                                          # all fakes 
 
     def make_env(self, lab, gt, ticket):                            # lab, ground truth, ticket -> environment
         """A scripted environment whose repair of the true fault works."""
-        env = ScriptedEnv(TICKET_OF[gt.fault_id], ALL_OK, {gt.fault_id: {"up": True}})  # answers from scripts
+        repairs = {gt.fault_id: {"up": True}}                        # the repair of the true fault works
+        if gt.fault_id in self.breaks:                              # on this incident every repair also breaks something else
+            repairs = {f: {"up": f == gt.fault_id, "new_failures": ("ospf:router_core_1",)} for f in MUST_FAULTS}  # whichever repair the arm tries
+        labels = dict(ALL_OK)                                       # every test prints ok ...
+        if gt.fault_id in self.breaks:                              # ... except on these incidents, where the tests point at the fault so the arm repairs
+            labels.update({tool: label for tool, (label, _) in SIGNATURE[gt.fault_id].items()})  # the fault's abnormal labels
+        env = ScriptedEnv(TICKET_OF[gt.fault_id], labels, repairs)  # answers from scripts
+        if gt.fault_id in self.unmeasurable:                        # no test can be run on this incident
+            def no_result(tool):                                    # every measurement fails, also the retry
+                """Raise what tools.run.run_tool raises when docker cannot run the command."""
+                raise labmod.ExecFailure(labmod.ExecResult(gt.ticket_pc, "cmd", "", 15.0, -1, True), f"{tool}: docker exec timed out")  # not an observation
+            env.run_tool = no_result                                # install it
+            env.measurement_retries = [{"tool": "dig_name", "reason": "docker exec timed out"}]  # what LiveEnv keeps about its retries
         if gt.fault_id in self.raise_on:                            # this fault breaks the arm
             def boom():                                             # first call the runner makes
                 """Raise an ordinary error."""
@@ -426,3 +440,39 @@ def test_default_leak_check_accepts_the_planned_fresh_incidents():              
     world = build_world(pathlib.Path(tempfile.mkdtemp()))                             # bank that has never seen the E5 seeds
     plan = e5_live.plan_incidents(1)                                                  # one fresh incident per fault
     assert e5_live.live_leaks(world["bank"], None, None, plan) == []                  # nothing to refuse
+
+
+def test_incident_that_broke_something_is_reported_as_cleaned_by_the_reset(tmp_path, model):
+    rig = Rig()                                                                       # healthy lab
+    report = go(rig, tmp_path, model)                                                 # run
+    cleaned = report["cleaned_by_reset"]                                              # attempts whose agent left the network damaged
+    assert all(c["reset_ok"] in (True, False) and c["new_failures"] >= 1 for c in cleaned)  # only incidents with new failures, with the reset outcome
+    assert len(cleaned) == sum(int(r["new_failures"]) > 0 for r in read_rows(tmp_path) if "new_failures" in r)  # one entry per such row
+
+
+def test_a_repair_that_breaks_something_is_listed_with_the_reset_outcome(tmp_path, model):
+    fault = "dns_service_down"                                                                      # its working repair leaves a new failure behind
+    report = go(Rig(breaks={fault}), tmp_path, model, arms=("E",))                                  # one arm, nine incidents
+    rows = [r for r in read_rows(tmp_path) if int(r["new_failures"]) > 0]                           # result rows of incidents that broke something
+    assert len(rows) >= 1 and {r["fault_id"] for r in rows} == {fault}                              # the scripted incident really broke something
+    assert report["cleaned_by_reset"] == [{"arm": "E", "seed": int(r["seed"]), "new_failures": int(r["new_failures"]), "reset_ok": True} for r in rows]# one entry per such row
+    assert "cleaned by the reset (reset_ok=True)" in (tmp_path / "raw" / "e5_live.log").read_text(encoding="utf-8")  # and the log file keeps it
+
+
+def test_a_failed_reset_after_new_failures_is_reported_as_not_cleaned(tmp_path, model):
+    fault = MUST_FAULTS[0]                                                                          # the first incident of the plan
+    report = go(Rig(breaks={fault}, resets=[False]), tmp_path, model, arms=("E",))                  # its reset fails, so a fresh session is started
+    assert [c["reset_ok"] for c in report["cleaned_by_reset"]] == [False]                           # the reset did not make that network healthy
+
+
+def test_an_incident_that_cannot_be_measured_is_a_measurement_failure_not_a_result(tmp_path, model):
+    fault = "netem_random_loss"                                                                     # no test can be run on this incident
+    rig = Rig(unmeasurable={fault})                                                                 # run_tool raises lab.ExecFailure
+    report = go(rig, tmp_path, model)                                                               # 9 incidents x 2 arms
+    seed = E5_SEED_BASE + 100 * MUST_FAULTS.index(fault)                                            # the seed of that incident
+    failed = report["measurement_failed"]                                                           # attempts ended by a measurement that could not run
+    assert {(f["arm"], f["seed"]) for f in failed} == {("A", seed), ("E", seed)} and report["failed"] == []# listed apart from arm errors
+    assert all("timed out" in f["reason"] and f["retries"] == [{"tool": "dig_name", "reason": "docker exec timed out"}] for f in failed)# reason and retries kept
+    assert fault not in {r["fault_id"] for r in read_rows(tmp_path)}                                # no result row: the incident is redone on resume
+    assert rig.count("reset") == rig.count("inject") == 18                                          # the fault is still undone
+    assert "MEASUREMENT FAILED" in (tmp_path / "raw" / "e5_live.log").read_text(encoding="utf-8")   # named as such in the log

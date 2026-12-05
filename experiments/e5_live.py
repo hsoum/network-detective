@@ -11,6 +11,7 @@ from pathlib import Path                                                 # file-
 from contracts import MUST_FAULTS, IncidentResult                        # the nine faults and the result row
 from experiments.check_leakage import find_leaks                         # the run refuses to start on a leak
 from faults.sampler import make_instance                                 # the incident sampler
+from lab import ExecFailure                                              # a command that could not run in a lab host: a failed measurement, not a result
 
 E5_SEED_BASE = 200000                                                    # above E4's seeds (about 154000), outside E1's ranges
 LIVE_ARMS = ("A", "B", "E")                                              # arms that run live without a model API
@@ -72,7 +73,7 @@ def run_e5(session_id, arms=LIVE_ARMS, tau="0.9", n_per_fault=2, out_dir="result
            make_lab=None, api=None, make_env=None, make_arms=None, sleep=time.sleep, cpu_clock=time.process_time,  # stand-ins for the lab, faults api, environment, arms, pause, clock
            result_cls=IncidentResult, leak_check=live_leaks, bank_dir="results/bank", tables_path=None, matrix_csv=None,  # result record, leakage check and its inputs
            calibration_path="results/calibration_v1.json", constants_path="cost/constants_v1.1.json") -> dict:  # model inputs used when no model is given
-    """Check, then for every incident and every arm: inject, ticket, run the arm, reset. Returns plan, rows, invisible, failed, session_id."""
+    """Check, then for every incident and every arm: inject, ticket, run the arm, reset. Returns plan, rows, invisible, failed, measurement_failed, measurement_retries, cleaned_by_reset, session_id."""
     arms = tuple(arms)                                                   # a fixed sequence
     if not arms or any(a not in LIVE_ARMS for a in arms):                # only A, B and E run live
         raise ValueError(f"arms must be a non-empty selection of {LIVE_ARMS}, got {arms}")  # refused before anything is written
@@ -85,7 +86,7 @@ def run_e5(session_id, arms=LIVE_ARMS, tau="0.9", n_per_fault=2, out_dir="result
     done = read_done(csv_path)                                           # resume keys
     plan = [{"arm": a, "tau": tau, "fault_id": inc["fault_id"], "seed": inc["seed"], "instance_id": inc["instance_id"],  # one attempt per incident and arm
              "done": (a, tau, str(inc["seed"])) in done} for inc in incidents for a in arms]  # incident-major, arms in the given order
-    report = {"plan": plan, "rows": [], "invisible": {}, "failed": [], "session_id": session_id}  # what the caller gets back
+    report = {"plan": plan, "rows": [], "invisible": {}, "failed": [], "measurement_failed": [], "measurement_retries": [], "cleaned_by_reset": [], "session_id": session_id}  # what the caller gets back
     if dry_run:                                                          # only show the plan
         return report                                                    # nothing is created or called
     leaks = leak_check(bank_dir, tables_path, matrix_csv, incidents)     # refuse to run on contaminated data
@@ -115,6 +116,8 @@ def run_e5(session_id, arms=LIVE_ARMS, tau="0.9", n_per_fault=2, out_dir="result
     for n, p in enumerate(todo, 1):                                      # every attempt, incident by incident
         spec = make_instance(p["fault_id"], p["seed"])                   # the same draw as in the plan
         gt, status = None, "ok"                                          # ground truth once injected, outcome word for the log
+        broke = 0                                                        # new failures the agent left in this attempt
+        envs = []                                                        # the environment of this attempt, kept to read its measurement retries
         try:                                                             # whatever happens, the fault is reset below
             gt = api.inject(lab, spec)                                   # break the network
             ticket = api.ticket(lab, spec.ticket_pc)                     # first abnormal user check, None when nobody would call
@@ -126,16 +129,28 @@ def run_e5(session_id, arms=LIVE_ARMS, tau="0.9", n_per_fault=2, out_dir="result
                 shutil.rmtree(scratch, ignore_errors=True)               # start empty
                 inc = {k: p[k] for k in ("fault_id", "seed", "instance_id")} | {"ticket_pc": spec.ticket_pc}  # incident dict for run_batch
                 from agent.runner import run_batch                       # imported here so a dry run needs nothing
-                rows = run_batch([arm_of[p["arm"]]], [tau], [inc], lambda _i: make_env(lab, gt, ticket), model, "live", scratch,  # one arm, one incident
+                rows = run_batch([arm_of[p["arm"]]], [tau], [inc], lambda _i: envs.append(make_env(lab, gt, ticket)) or envs[-1], model, "live", scratch,  # one arm, one incident
                                  result_cls=result_cls, cpu_clock=cpu_clock)  # the result row
                 append_attempt(scratch, out, names)                      # add it to the real files
                 shutil.rmtree(scratch, ignore_errors=True)               # clean up
                 report["rows"].extend(rows)                              # reported to the caller
+                broke = int(getattr(rows[-1], "new_failures", 0) or 0) if rows else 0  # repairs of this attempt that broke something
+        except ExecFailure as e:                                         # a command could not run (docker, shell, exec timeout), also after the one retry
+            status = f"MEASUREMENT FAILED {e!r}"                         # not a result and not an arm error: no row is written, the attempt is redone on resume
+            report["measurement_failed"].append({"arm": p["arm"], "seed": p["seed"], "fault_id": p["fault_id"], "tool": getattr(e, "tool", ""),  # which attempt, which tool ("" for a user check or a health probe)
+                                                 "reason": e.reason, "retries": [r for env in envs for r in getattr(env, "measurement_retries", [])]})  # why, and the failed tries before it
         except Exception as e:                                           # the arm or the lab failed: keep the campaign alive
             status = f"FAILED {e!r}"                                     # the reason goes to the log
             report["failed"].append((p["arm"], p["seed"]))               # named by arm and seed
         finally:                                                         # always undo the fault, also on ctrl-C
+            retried = [r for env in envs for r in getattr(env, "measurement_retries", [])]  # measurements of this attempt that could not run at first
+            if retried and status == "ok":                               # the retry worked: the result stands, the retry is still reported
+                report["measurement_retries"].append({"arm": p["arm"], "seed": p["seed"], "retries": retried})  # named by arm and seed
+                status = f"ok after {len(retried)} measurement retry(ies): {retried}"  # and written to the log
             lab, fresh = _reset(lab, gt, api, make_lab, log)             # reset, or start a fresh session
+            if broke:                                                    # the agent left new failures: only the reset cleaned them, no clean-up was run
+                report["cleaned_by_reset"].append({"arm": p["arm"], "seed": p["seed"], "new_failures": broke, "reset_ok": not fresh})  # reset_ok: the reset made the network healthy
+                status += f"; left {broke} repair(s) with new failures, cleaned by the reset (reset_ok={not fresh})"  # kept in the log file too
             if fresh:                                                    # the lab changed
                 report["session_id"] = lab.session_id                    # later injections use the new session
                 sleep(FRESH_PAUSE_S)                                     # let the new session settle
@@ -220,7 +235,9 @@ def main(argv: list[str] | None = None) -> int:                          # optio
         for p in report["plan"]:                                         # one line per attempt
             print(f"{'done' if p['done'] else 'todo'}  arm={p['arm']}  tau={p['tau']}  fault={p['fault_id']}  seed={p['seed']}")  # what would run
         return 0                                                         # nothing was touched
-    print(f"{len(report['rows'])} rows, invisible {report['invisible'] or 'none'}, failed {report['failed'] or 'none'}")  # headline
+    print(f"{len(report['rows'])} rows, invisible {report['invisible'] or 'none'}, failed {report['failed'] or 'none'}, "  # headline
+          f"measurement failures {[(m['arm'], m['seed'], m['tool']) for m in report['measurement_failed']] or 'none'}, "  # attempts with no result because a command could not run
+          f"measurement retries {len(report['measurement_retries'])}")  # attempts that needed one retry
     return 0                                                             # success
 
 

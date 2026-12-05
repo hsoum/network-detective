@@ -10,12 +10,13 @@ from dataclasses import dataclass                                    # plain rec
 from pathlib import Path                                             # file-system paths
 from typing import Callable                                          # type of the injected functions
 
-from lab import Lab                                                  # one running NIKA session
+from lab import ExecFailure, Lab                                     # one running NIKA session, and its "command did not run" error
 from tools import catalog, store                                     # the 15 tools, and the bank file formats
-from tools.run import run_tool                                       # one measured tool run
+from tools.run import MeasurementError, run_tool                     # one measured tool run, and the error of a run that could not be measured
 
 DEFAULT_OUT = "results/bank"                                         # where the campaign writes, relative to the repository root
 LOG_NAME = "campaign.log"                                            # progress and session changes, next to the data files
+RETRY_PAUSE_S = 5.0                                                  # wait before the one retry of a measurement that could not run (a killed command may still be running)
 PERSIST_TRIES = 5                                                    # user checks (2 s apart) used to confirm the fault is still visible after the last tool; an intermittent fault needs several looks
 
 
@@ -24,7 +25,7 @@ class FaultsApi:
     """The five functions of faults/ that the campaign calls; tests replace them with fakes."""
     inject: Callable                                                 # inject(lab, spec) -> GroundTruth
     ticket: Callable                                                 # ticket(lab, pc, tries=5, gap_s=2.0) -> UserCheck | None
-    n_users: Callable                                                # n_users(lab) -> int
+    n_users: Callable                                                # n_users(lab, seen=None) -> int
     reset: Callable                                                  # reset(lab, gt) -> bool
     fresh_session: Callable                                          # fresh_session(old_session_id) -> new session id
 
@@ -90,13 +91,22 @@ def recover(lab: Lab, api: FaultsApi, gt, log, make_lab) -> tuple[Lab, bool]:  #
     return make_lab(new), False                                      # reset_ok is False for the instance that caused it
 
 
-def measure(lab: Lab, spec, k: int) -> list[dict]:                   # K repetitions of all 15 tools; returns one row per run (DATA.md runs.jsonl.gz)
-    """Run K repetitions of all 15 tools on the ticket PC and return one row per run."""
+def measure(lab: Lab, spec, k: int, log=None) -> list[dict]:         # K repetitions of all 15 tools; returns one row per run (DATA.md runs.jsonl.gz)
+    """Run K repetitions of all 15 tools on the ticket PC and return one row per run.
+
+    A run that could not be measured is retried once and logged; a second failure raises MeasurementError, so nothing of the instance is written."""
     rows = []                                                        # collected runs
     for rep in range(k):                                             # repetition 0 ... K-1
         for tool in rep_order(spec.instance_id, rep):                # shuffled order for this repetition
             started = time.time()                                    # Unix time the run starts
-            res = run_tool(lab, tool, spec.ticket_pc)                # execute, time, parse
+            try:                                                     # a command that did not run is not a measurement
+                res = run_tool(lab, tool, spec.ticket_pc)            # execute, time, parse
+            except MeasurementError as exc:                          # docker or the shell failed, not the network
+                if log is not None:                                  # the campaign log keeps every retry
+                    log(f"MEASUREMENT RETRY {spec.instance_id} {tool} rep {rep}: {exc.reason}")  # which run, and why
+                time.sleep(RETRY_PAUSE_S)                            # let a killed command finish in the host
+                started = time.time()                                # the recorded run starts now
+                res = run_tool(lab, tool, spec.ticket_pc)            # the one retry; a second failure ends the instance
             rows.append({"instance_id": spec.instance_id, "fault_id": spec.fault_id, "split": spec.split,  # identity, copied so the file stands alone
                          "tool": tool, "rep": rep, "label": res.label, "seconds": res.seconds,           # what ran and what it looked like
                          "lines": res.lines, "tokens": res.tokens, "bytes_sent": res.bytes_sent,        # size and traffic
@@ -111,8 +121,8 @@ def run_instance(lab: Lab, spec, api: FaultsApi, k: int, log, make_lab) -> tuple
         gt = None if healthy else api.inject(lab, spec)              # break the network and wait until the fault is effective
         injected_at = time.time() if gt is None else gt.injected_at  # Unix time of the injection
         uc = api.ticket(lab, spec.ticket_pc)                         # first abnormal user check, None when no user would call
-        users = api.n_users(lab)                                     # PCs whose user check fails right now
-        rows = measure(lab, spec, k)                                 # the K x 15 tool runs
+        users = api.n_users(lab, uc)                                # PCs whose user check fails right now; the ticket PC counts as hurt
+        rows = measure(lab, spec, k, log)                            # the K x 15 tool runs
         persisted = False                                            # an invisible fault, or a healthy network, has nothing to persist
         if uc is not None:                                           # the fault was visible at the start
             persisted = api.ticket(lab, spec.ticket_pc, tries=PERSIST_TRIES) is not None  # still visible after the last tool: no self-healing
@@ -145,7 +155,10 @@ def run_campaign(lab: Lab, plan: list, api: FaultsApi, bank_dir: Path, k: int, l
     hardened = lab.harden()                                          # stop DHCP renewals undoing DNS faults (DESIGN §3.2)
     if not all(hardened.values()):                                   # the lab contract: refuse to run on an unhardened testbed
         raise SystemExit(f"hardening failed: {hardened}")           # stop before any injection
-    sick = [name for name, healthy in lab.probe().items() if not healthy]  # health before the first injection
+    try:                                                             # a look that cannot run is not a healthy look
+        sick = [name for name, healthy in lab.probe().items() if not healthy]  # health before the first injection
+    except ExecFailure as exc:                                       # docker could not run a health command
+        sick = [f"lab_exec: {exc.reason} on {exc.host}"]             # treated like an unhealthy network
     if sick:                                                         # start only from a healthy network
         log(f"network not healthy at start: {sick}; trying a reset")  # name the broken probe items
         lab, ok = recover(lab, api, None, log, make_lab)             # reset, or a fresh session when that fails
