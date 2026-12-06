@@ -277,10 +277,14 @@ const OPS = (function () {
     const run = x.run, box = $("ops-term"), last = k >= run.steps.length - 1, s0 = stateAt(run, k);
     clearInterval(typer);
     box.replaceChildren(...run.steps.slice(0, k + 1).map((st, i) => termBlock(x, i, k, fresh)));
-    if (last) box.append(h("div", { class: "fin " + (s0.fixed ? "green" : "amber"), text: (s0.fixed ? "● SERVICE RESTORED" : s0.escalated ? "● ESCALATED TO A HUMAN" : "● END OF TRACE") + "   total " + sec(x.row.cost_total_s) }));
-    else box.append(h("div", {}, h("span", { class: "p", text: "agent ▸" }), h("i", { class: "cur" })));
+    if (last) box.append(h("div", { class: "fin " + (s0.fixed ? "green" : "amber"), text: (s0.fixed ? "● SERVICE RESTORED" : s0.escalated ? "● ESCALATED TO A HUMAN" : "● END OF TRACE") + (s0.fixed ? " at T+ " + sec(x.row.t_restore_s) : "") + "   cost charged " + sec(x.row.cost_total_s) }));
+    else if (S.playing) {                                                  // while the clock runs towards the next step, say what is running
+      const nx = run.steps[k + 1], nk = KIND[nx[0]], pc = D.instances[run.instance].ticket_pc, tool = NET.tools[nx[1]], hosts = tool ? (tool.hosts[pc] || []) : [];
+      const what = nk === "test" ? [(hosts[0] || pc) + " $", (D.model.commands[pc] || {})[nx[1]] || nx[1]] : nk === "repair" ? ["repair ▸", words(nx[1].replace(/^repair_/, ""))] : nk === "verify" ? ["check ▸", "is the user's service back?"] : nk === "rollback" ? ["clean-up ▸", "estimated charge"] : ["escalate ▸", "handing to a human"];
+      box.append(h("div", { class: "blk now run" }, h("div", { class: "ln" }, h("div", {}, h("span", { class: "p", text: what[0] }), h("span", { class: nk === "test" ? "cmd" : "", text: what[1] }), " ", h("i", { class: "cur" })), h("span", { class: "c", text: "running" }))));
+    } else box.append(h("div", {}, h("span", { class: "p", text: "agent ▸" }), h("i", { class: "cur" })));
     const cmd = box.querySelector(".blk.fresh .cmd");
-    if (cmd) { const full = cmd.textContent, per = Math.max(1, Math.ceil(full.length / 22)); let n = 0; cmd.textContent = "";  // the command of the new step is typed out
+    if (cmd && !S.playing) { const full = cmd.textContent, per = Math.max(1, Math.ceil(full.length / 22)); let n = 0; cmd.textContent = "";  // the command of the new step is typed out
       typer = setInterval(() => { n += per; cmd.textContent = full.slice(0, n); if (n >= full.length) clearInterval(typer); }, 22); }
     $("ops-termwho").textContent = armLabel(x.arm) + (x.live ? " · live replay" : " · recorded trace");
     box.scrollTop = box.scrollHeight;
@@ -313,7 +317,7 @@ const OPS = (function () {
     const upto = run.steps.slice(0, k + 1), count = kind => upto.filter(s1 => KIND[s1[0]] === kind).length;
     $("ops-clock").replaceChildren(h("span", {}, "TESTS", h("b", { text: String(count("test")) })), h("span", {}, "REPAIRS", h("b", { text: String(count("repair")) })),
       ...now.v.map((v, i) => v ? h("span", {}, h("i", { style: "background:" + TERM_COL[i] }), TERM_NAME[TERMS[i]].toUpperCase(), h("b", { text: sec(v) })) : null).filter(Boolean));
-    $("ops-cost").textContent = sec(now.total); $("ops-costnote").textContent = now.end ? "FINAL COST" : "COST SO FAR";
+    $("ops-cost").textContent = sec(now.total); $("ops-costnote").textContent = now.end ? "FINAL COST" : "COST CHARGED";
   }
   function hud(x, k, s0, fresh) {
     const run = x.run, st = run.steps[k], inst = s0.inst, b = s0.belief, lead = leaders(b), thr = thresholdFor(run.tau, lead[0]), cost = costsAt(x, k);
@@ -376,7 +380,7 @@ const OPS = (function () {
   function canDraw() {                                                   // asked before the view is made the opening one
     try { const c = document.createElement("canvas"); return typeof THREE !== "undefined" && !!(c.getContext("webgl2") || c.getContext("webgl")); } catch (e) { return false; }
   }
-  $("ops-first").onclick = () => go(0); $("ops-back").onclick = () => go(S.pos - 1); $("ops-next").onclick = () => go(S.pos + 1); $("ops-play").onclick = () => toggle();
+  $("ops-first").onclick = () => go(0); $("ops-back").onclick = () => go(S.pos - 1); $("ops-next").onclick = () => go(S.pos + 1); $("ops-play").onclick = () => toggle(); $("ops-speed").onclick = () => nextSpeed();
   $("ops-reveal").onclick = e => { reveal = !reveal; e.target.setAttribute("aria-pressed", String(reveal)); e.target.textContent = reveal ? "HIDE THE INJECTED FAULT" : "SHOW THE INJECTED FAULT"; sync(); };
   return { sync, setVisible, canDraw, look: (yaw, pitch, dist) => { cam.yaw = yaw; cam.pitch = pitch; cam.dist = dist; cam.idle = -1e9; }, state: () => ({ ok, visible, nodes: nodes.size, links: links.size, fx: fx.length }) };
 })();

@@ -335,6 +335,8 @@ def test_page_embeds_the_map_and_the_3d_library_without_outside_links(tree, tmp_
     assert 'data-view="ops"' in page                                     # the network view has its tab
     assert 'id="ops-term"' in page and 'id="ops-conf"' in page and 'id="ops-costchart"' in page  # the agent terminal and its two charts are in the view
     assert "D.model.commands" in page                                    # the terminal prints the recorded command of each tool, not an invented one
+    assert 'id="ops-timer"' in page and 'id="clock"' in page and "function clockAt" in page  # playing follows the recorded clock of the trace and shows it
+    assert "setInterval(() => go(S.pos + 1)" not in page                 # no fixed pace per step any more
     assert build.outside_references(page) == []                          # nothing is fetched
     data = json.loads(re.search(r'<script id="nd-data" type="application/json">(.*?)</script>', page, re.S).group(1))  # the data block
     assert len(data["network"]["nodes"]) == 20                           # the map is in it

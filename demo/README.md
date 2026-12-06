@@ -27,7 +27,14 @@ One page that shows the system working, for the defense and for anyone who opens
    which is the next recorded step). The terminal shows the recorded classified result (`named_status: down`),
    not the raw output of the command, which is not embedded in the page. Under it, two small charts: the
    belief in the leading cause step by step against the repair threshold, and the cost step by step with a
-   bar that splits it into its terms. What the colours mean:
+   bar that splits it into its terms.
+
+   **Time.** PLAY follows the recorded clock of the trace (`elapsed_s` of each step, seconds since the fault
+   was put in): the wait before a step is the time that step took, with a floor of 0.9 s so that every step
+   can be read. The clock at the top left runs with it, and the speed button switches between real time, 4
+   times and 16 times faster. The clock and the cost are two different numbers: an incident restored at
+   T+ 16.4 s can be charged 54.0 s, because the cost adds the tests, the repair and the outage counted once
+   per affected user. What the colours mean:
    - red: the user without service, and the injected fault (the agent does not know it; the button at the
      bottom right hides it);
    - amber: where the causes the agent currently suspects would sit. A host or cable glows with the belief
