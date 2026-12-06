@@ -1,0 +1,104 @@
+{
+ "scenario": "campus_lan -s s",
+ "recorded": "2026-12-05",
+ "session": "20261205-192210-2bdfbc",
+ "source": "docker inspect of the running lab: one entry per Kathara collision domain with the hosts attached to it",
+ "hosts": [
+  "backend_web_0",
+  "backend_web_1",
+  "backend_web_2",
+  "dhcp_server",
+  "dns_server",
+  "load_balancer",
+  "pc_1_1_1_1",
+  "pc_2_1_1_1",
+  "router_core_1",
+  "router_core_2",
+  "router_core_3",
+  "router_dist_1_1",
+  "router_dist_2_1",
+  "server_access_router",
+  "switch_access_1_1_1",
+  "switch_access_2_1_1",
+  "web_server_0",
+  "web_server_1",
+  "web_server_2",
+  "web_server_3"
+ ],
+ "domains": {
+  "lb_backend_link": [
+   "backend_web_0",
+   "backend_web_1",
+   "backend_web_2",
+   "load_balancer"
+  ],
+  "router_core_1_router_core_2": [
+   "router_core_1",
+   "router_core_2"
+  ],
+  "router_core_1_router_core_3": [
+   "router_core_1",
+   "router_core_3"
+  ],
+  "router_core_1_router_dist_1_1": [
+   "router_core_1",
+   "router_dist_1_1"
+  ],
+  "router_core_2_router_core_3": [
+   "router_core_2",
+   "router_core_3"
+  ],
+  "router_core_2_router_dist_2_1": [
+   "router_core_2",
+   "router_dist_2_1"
+  ],
+  "router_core_3_server_access_router": [
+   "router_core_3",
+   "server_access_router"
+  ],
+  "router_dist_1_1_switch_access_1_1_1": [
+   "router_dist_1_1",
+   "switch_access_1_1_1"
+  ],
+  "router_dist_2_1_switch_access_2_1_1": [
+   "router_dist_2_1",
+   "switch_access_2_1_1"
+  ],
+  "server_access_router_dhcp_server": [
+   "dhcp_server",
+   "server_access_router"
+  ],
+  "server_access_router_dns_server": [
+   "dns_server",
+   "server_access_router"
+  ],
+  "server_access_router_load_balancer": [
+   "load_balancer",
+   "server_access_router"
+  ],
+  "server_access_router_web_server_0": [
+   "server_access_router",
+   "web_server_0"
+  ],
+  "server_access_router_web_server_1": [
+   "server_access_router",
+   "web_server_1"
+  ],
+  "server_access_router_web_server_2": [
+   "server_access_router",
+   "web_server_2"
+  ],
+  "server_access_router_web_server_3": [
+   "server_access_router",
+   "web_server_3"
+  ],
+  "switch_access_1_1_1_pc_1_1_1_1": [
+   "pc_1_1_1_1",
+   "switch_access_1_1_1"
+  ],
+  "switch_access_2_1_1_pc_2_1_1_1": [
+   "pc_2_1_1_1",
+   "switch_access_2_1_1"
+  ]
+ }
+}

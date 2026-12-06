@@ -634,7 +634,7 @@ and that no change was made to rescue a result.
 | replay | `uv run python -m experiments.e4_replay --taus 0.7,0.8,0.9,0.95,schedule` | `results/incidents_replay.csv` |
 | sensitivity | `uv run python -m experiments.e6_sensitivity` | `results/sensitivity/` |
 | statistics and figures | `uv run python -m analysis --results results --out results/analysis` (the committed output also has `--extra` arms, see README) | tables and figures |
-| unit tests | `uv run pytest tests -q` | 1,159 passed, 3 skipped, 1 expected failure (17 deselected live tests) |
+| unit tests | `uv run pytest tests -q` | 1,166 passed, 3 skipped, 1 expected failure (17 deselected live tests) |
 
 Code map: `faults/` (inject, reset), `tools/` (tests, parsers, bank, likelihood), `repair/` (repairs,
 verify, matrix, arm B), `cost/` (constants, costs, τ), `agent/` (belief, EIG, arms, runner),

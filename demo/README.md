@@ -17,21 +17,42 @@ One page that shows the system working, for the defense and for anyone who opens
   code (`agent/runner.py`, the same call as `experiments/e4_replay.py`) runs that replay incident on the spot.
   Use `--port 0` if the port is taken.
 
-## The three tabs
+## The four tabs
 
-1. **Incident player.** Choose a fault, a recorded instance, an agent (arm) and a repair threshold. Step
+1. **Network view.** The lab drawn in 3D: the 20 hosts of `campus_lan -s s` and their cables, on a dark table.
+   It opens first when the browser can draw it (WebGL), and it follows the same incident and the same step
+   as the incident player. What the colours mean:
+   - red: the user without service, and the injected fault (the agent does not know it; the button at the
+     bottom right hides it);
+   - amber: where the causes the agent currently suspects would sit. A host or cable glows with the belief
+     of the causes that could be there, so the amber area shrinks as the tests come in;
+   - white rings and dots: a test. Rings mark the hosts the command runs on; dots travel the path of the
+     packets it sends (only for tools that send packets);
+   - green: a repair, then the user's service when the check passes.
+   The panels show the ticket, the belief with the repair threshold, the list of actions with their cost,
+   and the cost so far. Drag turns the map, the wheel zooms, arrows step, space plays.
+   Open another tab directly with `index.html#player`, `#results` or `#evidence`.
+2. **Incident player.** Choose a fault, a recorded instance, an agent (arm) and a repair threshold. Step
    through the incident: the ticket, each test with its expected information per second and the best other
    test, the belief over the nine possible causes, the repair when the belief reaches the threshold, the
    check of the user's service, and the cost split into its six terms. The real cause is shown at the end.
    "Compare with" puts a second arm next to the first on the same incident.
    Keys: left and right arrows step, space plays or pauses, Home and End jump.
-2. **Results.** Cost by arm at threshold 0.9 with both intervals (the registered one over replays and the
+3. **Results.** Cost by arm at threshold 0.9 with both intervals (the registered one over replays and the
    instance-clustered one), the hypothesis verdicts H0 to H4 as written in `summary.json`, safety against
    cost, cost by fault, and replay against the live network.
-3. **Evidence.** How many incidents, instances and tests back the numbers, the known limits, the commands
+4. **Evidence.** How many incidents, instances and tests back the numbers, the known limits, the commands
    to reproduce, and the full deviation log.
 
 The "Dark" button switches the theme.
+
+## What the network view does not show
+
+- The map places a cause where the design says it would sit. For a cause on "a cable of the path" it lights
+  the three router-to-router cables of the user's path, because the belief does not say which one.
+- The moving dots are an illustration of a step, not a packet capture: their colour follows the recorded
+  label of the step, and their route is the designed path.
+- The positions of the hosts are a drawing choice. Only the hosts and the cables come from the lab.
 
 ## How to read the player
 
@@ -57,6 +78,9 @@ The "Dark" button switches the theme.
 | Instances and tickets | `results/bank/instances.jsonl` |
 | Deviations | `docs/DEVIATIONS.md` |
 | Size of the test suite | `demo/evidence.json` (optional, see below) |
+| Hosts and cables of the map | `demo/topology.json`: the Kathará collision domains of the running lab, read with `docker inspect` on 2026-12-05 (session `20261205-192210-2bdfbc`) |
+| Where a tool runs, where its packets go | `tools/catalog.py` (`vantage_hosts`, the command itself) and `lab.py` (`path_routers`) |
+| Where a cause sits on the map | `lab.py` (`PATH_LINKS`, `path_routers`) and the instance record (`host`, `intf`) |
 
 For every embedded incident the build checks that the step costs add up to the cost terms of its CSV row.
 An incident that fails this check is flagged in the player and counted on the Evidence tab.
@@ -66,7 +90,7 @@ An incident that fails this check is flagged in the player and counted on the Ev
 The build does not run the tests. If this file exists, the Evidence tab shows its content:
 
 ```json
-{"tests_collected": 1180, "tests_passed": 1159, "date": "2026-12-05", "command": "uv run pytest tests -q", "note": ""}
+{"tests_collected": 1187, "tests_passed": 1166, "date": "2026-12-06", "command": "uv run pytest tests -q", "note": ""}
 ```
 
 Only `tests_collected` is needed; the other keys are optional. Without the file the tab says that the count
@@ -113,6 +137,10 @@ need the real step traces are skipped when `results/raw/` is absent.
 
 - `build.py`: reads the results and writes `index.html`.
 - `template.html`: the page without its data (style and script).
+- `ops.js`: the script of the network view, put into the page by the build.
+- `topology.json`: the recorded hosts and collision domains of the lab.
+- `vendor/three.min.js`: the three.js library (r160, MIT licence in `vendor/three.LICENSE`), put into the page
+  by the build so that nothing is fetched.
 - `serve.py`: the local server with the replay endpoint.
 - `index.html`: the built page.
 - `nika_demo.sh`: the separate live-lab demo script (not used by this page).

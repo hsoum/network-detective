@@ -26,7 +26,7 @@ purpose. NIKA stops at the diagnosis; repair, verification and cost are what we 
 | `report/` | Everyone | Final report (LaTeX), its fact sheet `FACTS.md` and the page-width tables |
 | `slides/` | Everyone | Presentation of 11 December (LaTeX Beamer) |
 | `cost-model-report/` | Hichem | Interim report on the cost model, 2 October |
-| `demo/` | Hichem | The NIKA demo shown to Dr. Dutta on 5 October |
+| `demo/` | Hichem | The demo page (`demo/index.html`: 3D network view, incident player, results, evidence; see `demo/README.md`) and the NIKA demo script shown to Dr. Dutta on 5 October |
 
 ## Reproduce the results
 
@@ -34,7 +34,7 @@ The measured data is in `results/`, so the offline steps run without the lab. Ru
 repository root after `uv sync`.
 
 ```shell
-uv run pytest tests -q                                                    # 1,159 passed, 3 skipped, 1 expected failure (17 live tests deselected), about two minutes
+uv run pytest tests -q                                                    # 1,166 passed, 3 skipped, 1 expected failure (17 live tests deselected), about two minutes
 uv run python -m experiments.check_leakage                                # tuning and scoring data are separate
 uv run python -m experiments.e4_replay --taus 0.7,0.8,0.9,0.95,schedule   # E4: replay every arm on the scoring incidents
 uv run python -m experiments.e6_sensitivity                               # E6: the seven sensitivity analyses (item 4 takes about 20 minutes)

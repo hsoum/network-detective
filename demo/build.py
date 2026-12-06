@@ -13,6 +13,16 @@ from pathlib import Path                                                 # file-
 ROOT = Path(__file__).resolve().parent.parent                            # repository root
 DEMO = Path(__file__).resolve().parent                                   # this folder
 TEMPLATE = DEMO / "template.html"                                        # the page without its data
+TOPOLOGY = DEMO / "topology.json"                                        # the lab's collision domains, recorded from the running containers
+THREE = DEMO / "vendor" / "three.min.js"                                 # the 3D drawing library, kept in the repository so the page works offline
+OPS = DEMO / "ops.js"                                                    # the script of the network view
+HOST_CAUSES = {                                                          # causes that sit on one host: fault -> which host
+    "dns_service_down": "dns", "dns_lookup_latency": "dns",              # the resolver host
+    "host_incorrect_dns": "pc", "host_incorrect_gateway": "pc",          # the user's own PC
+    "incast_traffic_network_limitation": "web",                          # the web front (load balancer)
+}                                                                        # end of the host causes
+LINK_CAUSES = ("netem_random_loss", "link_packet_corruption", "link_capacity_bottleneck") # causes that sit on a cable between two path routers
+ROUTER_CAUSES = ("ospf_neighbor_missing",)                               # causes that sit on a router of the path
 KINDS = ("ticket", "test", "repair", "verify", "rollback", "escalate")   # step kinds written by agent.runner.add_step
 TERMS = ("cost_tests_s", "cost_repairs_s", "cost_damage_s", "cost_agent_s", "cost_escalation_s", "cost_outage_s")  # the six cost terms (DESIGN 6.1)
 ROW_FIELDS = TERMS + ("cost_total_s", "restored", "escalated", "n_tests", "n_repairs", "n_wrong_repairs", "n_failed_repairs", "new_failures",  # costs and outcome
@@ -239,6 +249,110 @@ def model_facts(results: Path, pcs: list[str]) -> dict:                  # resul
     return facts                                                         # for the page
 
 
+def node_role(host: str) -> str:                                         # host name -> its tier on the map
+    """The tier a lab host is drawn on, read from its name."""
+    for prefix, role in (("pc_", "pc"), ("switch_", "switch"), ("router_dist", "dist"), ("router_core", "core"),  # users, access, distribution, core
+                         ("server_access_router", "server_router"), ("web_server", "web"), ("backend_web", "web")):  # server gateway, web hosts
+        if host.startswith(prefix):                                      # the name says what it is
+            return role                                                  # its tier
+    return "service"                                                     # DNS server, DHCP server, load balancer
+
+
+def cables(topology: dict) -> list[list[str]]:                           # recorded collision domains -> one [a, b] per cable
+    """Cables of the map: a two-host domain is one cable; a shared segment is drawn as cables to the host that also sits elsewhere."""
+    seats = {}                                                           # host -> number of domains it sits on
+    for members in topology["domains"].values():                         # every domain
+        for host in members:                                             # every host on it
+            seats[host] = seats.get(host, 0) + 1                         # one more seat
+    out = []                                                             # the cables
+    for _, members in sorted(topology["domains"].items()):               # stable order
+        if len(members) == 2:                                            # a point-to-point link
+            out.append(list(members))                                    # one cable
+        elif len(members) > 2:                                           # a shared segment
+            hub = max(members, key=lambda host: (seats[host], host))     # its gateway: the host that is also on another domain
+            out.extend([hub, host] for host in members if host != hub)   # one cable from the gateway to each other host
+    return out                                                           # every cable once
+
+
+def walk(links: list[list[str]], start: str, goal: str) -> list[str]:    # cables, two hosts -> the hosts crossed from one to the other
+    """Shortest path over the cables (breadth first); [] when there is none."""
+    near = {}                                                            # host -> its neighbours
+    for a, b in links:                                                   # every cable
+        near.setdefault(a, []).append(b)                                 # works in
+        near.setdefault(b, []).append(a)                                 # both directions
+    came, todo = {start: None}, [start]                                  # how each host was reached, hosts still to expand
+    while todo:                                                          # until nothing is left
+        here = todo.pop(0)                                               # oldest first: shortest path
+        if here == goal:                                                 # arrived
+            path = []                                                    # rebuilt backwards
+            while here is not None:                                      # up to the start
+                path.append(here)                                        # this hop
+                here = came[here]                                        # the one before
+            return path[::-1]                                            # start first
+        for nxt in sorted(near.get(here, [])):                           # stable order
+            if nxt not in came:                                          # not seen yet
+                came[nxt] = here                                         # remember the way
+                todo.append(nxt)                                         # expand later
+    return []                                                            # no way
+
+
+def cause_sites(pc: str) -> list[dict]:                                  # ticket PC -> where each cause would sit, in belief order
+    """For one user PC: the hosts and cables each of the nine causes points at ({'nodes': [], 'links': []} when unknown)."""
+    import lab                                                           # the intended design
+    from contracts import MUST_FAULTS                                    # the fault order of every belief vector
+    if pc not in lab.PCS:                                                # an invented PC of a test tree
+        return [{"nodes": [], "links": []} for _ in MUST_FAULTS]         # nothing to place
+    routers = lab.path_routers(pc)                                       # the routers of this user's path
+    hosts = {"dns": "dns_server", "pc": pc, "web": "load_balancer"}      # the single-host places
+    out = []                                                             # one entry per cause
+    for fault in MUST_FAULTS:                                            # in belief order
+        if fault in HOST_CAUSES:                                         # one host
+            out.append({"nodes": [hosts[HOST_CAUSES[fault]]], "links": []})  # that host
+        elif fault in LINK_CAUSES:                                       # a cable of the path
+            out.append({"nodes": [], "links": [[a, b] for a, b in zip(routers, routers[1:])]})  # any of the router-to-router cables
+        elif fault in ROUTER_CAUSES:                                     # a router of the path
+            out.append({"nodes": list(routers), "links": []})            # any of them
+        else:                                                            # a cause this page has no place for
+            out.append({"nodes": [], "links": []})                       # drawn nowhere
+    return out                                                           # nine entries
+
+
+def injected_site(instance: dict, known: set[str]) -> dict:              # bank instance, drawn hosts -> where its fault really is
+    """The place of the injected fault, from the instance's own record: a cable for an interface of the path, else the host."""
+    import lab                                                           # the intended design
+    host, intf, pc = instance.get("host", ""), instance.get("intf", ""), instance.get("ticket_pc", "")  # what the record says
+    if host not in known:                                                # an invented host
+        return {"nodes": [], "links": []}                                # nothing is drawn
+    if intf and pc in lab.PCS:                                           # a fault on an interface
+        routers = lab.path_routers(pc)                                   # dist, core, server-side core, server router
+        for k, (side, name) in enumerate(lab.PATH_LINKS[pc]):            # the three router-to-router cables of the path
+            if (side, name) == (host, intf):                             # this interface faces the user on that cable
+                return {"nodes": [], "links": [[routers[k], routers[k + 1]]]}  # the cable
+    return {"nodes": [host], "links": []}                                # the host itself
+
+
+def network_block(instances: list[dict], topology: Path = TOPOLOGY) -> dict:  # page instances, topology file -> what the network view draws
+    """The map of the lab and how the recorded steps land on it: hosts, cables, request paths, where tools run, where causes sit."""
+    import lab                                                           # the intended design
+    from tools import catalog                                            # the 15 diagnostic tools
+    recorded = json.loads(Path(topology).read_text(encoding="utf-8"))    # the collision domains of the running lab
+    links = cables(recorded)                                             # one entry per cable
+    known = set(recorded["hosts"])                                       # every drawn host
+    pcs = sorted(lab.PCS)                                                # the user PCs of the design
+    paths = {pc: {"web": walk(links, pc, "load_balancer"), "dns": walk(links, pc, "dns_server"),  # page request and lookup
+                  "gateway": walk(links, pc, lab.PCS[pc]["dist"])} for pc in pcs}  # and the way to the gateway
+    tools = {}                                                           # tool -> where it runs and where its packets go
+    for spec in catalog.SPECS:                                           # every tool
+        goal = ""                                                        # no packets by default
+        if spec.sends_traffic:                                           # the command puts packets on the network
+            goal = "gateway" if "{gateway}" in spec.command else "dns" if spec.command.startswith("dig") else "web"  # read from the command itself
+        tools[spec.name] = {"hosts": {pc: catalog.vantage_hosts(spec.name, pc) for pc in pcs},  # the hosts the command runs on
+                            "target": {pc: (paths[pc][goal][-1] if goal else "") for pc in pcs}, "path": goal}  # where its packets end, and which path they take
+    return {"nodes": [{"id": host, "role": node_role(host)} for host in recorded["hosts"]], "links": links, "paths": paths, "tools": tools,  # the map and the tools
+            "sites": {pc: cause_sites(pc) for pc in pcs}, "truth": [injected_site(i, known) for i in instances],  # places of the causes and of the injected faults
+            "recorded": {"scenario": recorded["scenario"], "date": recorded["recorded"], "source": recorded["source"]}}  # where the map comes from
+
+
 def results_block(results: Path) -> dict:                                # results folder -> what the Results tab shows
     """summary.json as it is, plus the hypothesis and per-fault tables written by the analysis."""
     summary = read_json(Path(results) / "analysis" / "summary.json", {}) or {}  # the analysis' own numbers
@@ -275,6 +389,7 @@ def build_data(results: Path = ROOT / "results", deviations: Path = ROOT / "docs
              "results/analysis/summary.json": results / "analysis" / "summary.json", "results/bank/instances.jsonl": results / "bank" / "instances.jsonl"}  # of the page
     return {"kinds": list(KINDS), "terms": list(TERMS), "row_fields": list(ROW_FIELDS), "belief_scale": BELIEF_SCALE,  # how to read the compact lists
             "model": model_facts(results, sorted({i["ticket_pc"] for i in instances})),  # names and thresholds from the code
+            "network": network_block(instances),                     # the network view
             "instances": instances, "arms": arms, "runs": runs, "counts": counts,  # the incident player
             "results": results_block(results),                           # the Results tab
             "deviations": parse_deviations(deviations), "evidence": read_json(evidence, {}) or {},  # the Evidence tab
@@ -288,7 +403,8 @@ def render(data: dict, template: Path = TEMPLATE) -> str:                # data 
     page = Path(template).read_text(encoding="utf-8")                    # the page without data
     if "/*ND_DATA*/" not in page:                                        # a broken template
         raise ValueError(f"{template} has no /*ND_DATA*/ placeholder")   # fail loudly
-    return page.replace("/*ND_DATA*/", blob)                             # the finished page
+    page = page.replace("/*ND_THREE*/", THREE.read_text(encoding="utf-8")).replace("/*ND_OPS*/", OPS.read_text(encoding="utf-8"))  # the 3D library and the network view, inlined
+    return page.replace("/*ND_DATA*/", blob)                             # the finished page; the data goes in last so no text of it is ever read as a placeholder
 
 
 def outside_references(html: str) -> list[str]:                          # page text -> every place that would fetch from another machine

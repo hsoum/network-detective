@@ -249,3 +249,83 @@ def test_real_embedded_incidents_match_their_csv_rows():                 # the r
         assert run["consistent"] is True                                 # and the steps add up to the terms
     tagged = [r for r in runs_of(data) if r["source"] != "main"]         # model arms
     assert all(data["arms"][r["arm"]]["exploratory"] and data["arms"][r["arm"]]["model"] for r in tagged)  # tagged exploratory with the model name
+
+
+# ---------- the network view: topology, where tests run, where each cause sits ----------
+
+def test_topology_file_has_the_twenty_lab_hosts_and_every_host_is_linked():  # the recorded topology is the lab's
+    net = build.network_block([])                                        # no instance needed for the map itself
+    ids = [n["id"] for n in net["nodes"]]                                # every drawn host
+    assert len(ids) == 20 and len(set(ids)) == 20                        # campus_lan -s s has 20 containers
+    linked = {x for a, b in net["links"] for x in (a, b)}                # hosts with at least one cable
+    assert linked == set(ids)                                            # nobody floats alone
+    assert all(a in ids and b in ids for a, b in net["links"])           # no cable to an unknown host
+    assert {n["role"] for n in net["nodes"]} == {"pc", "switch", "dist", "core", "server_router", "service", "web"}  # the tiers of the map
+
+
+def test_topology_agrees_with_the_design_paths_of_the_project():           # demo/topology.json against lab.py
+    import lab                                                           # the intended design
+    net = build.network_block([])                                        # the map
+    cables = {frozenset(l) for l in net["links"]}                        # undirected cables
+    for pc in lab.PCS:                                                   # each user PC
+        routers = lab.path_routers(pc)                                   # the routers its traffic crosses
+        for a, b in zip(routers, routers[1:]):                           # consecutive routers of the path
+            assert frozenset((a, b)) in cables                           # are cabled together in the recorded lab
+        assert net["paths"][pc]["web"][0] == pc and net["paths"][pc]["web"][-1] == "load_balancer"  # the page request ends at the web front
+        assert net["paths"][pc]["dns"][-1] == "dns_server"               # the lookup ends at the resolver
+        assert all(frozenset(p) in cables for p in zip(net["paths"][pc]["web"], net["paths"][pc]["web"][1:]))  # a path only follows cables
+
+
+def test_a_shared_segment_is_drawn_as_cables_to_its_gateway():            # the load balancer's back-end segment has four hosts
+    net = build.network_block([])                                        # the map
+    cables = {frozenset(l) for l in net["links"]}                        # undirected cables
+    assert all(frozenset(("load_balancer", f"backend_web_{k}")) in cables for k in range(3))  # each back end hangs off the load balancer
+    assert frozenset(("backend_web_0", "backend_web_1")) not in cables   # and not off each other
+
+
+def test_tools_say_where_they_run_and_where_their_packets_go():           # taken from tools/catalog.py
+    from tools import catalog                                            # the 15 tools
+    net = build.network_block([])                                        # the map
+    assert set(net["tools"]) == set(catalog.TOOL_NAMES)                  # every tool is there
+    pc = "pc_1_1_1_1"                                                    # one user PC
+    assert net["tools"]["named_status"]["hosts"][pc] == ["dns_server"] and net["tools"]["named_status"]["target"][pc] == ""  # a local inspection sends nothing
+    assert net["tools"]["ospf_neighbors_path"]["hosts"][pc] == catalog.vantage_hosts("ospf_neighbors_path", pc)  # the path routers
+    assert net["tools"]["dig_server"]["target"][pc] == "dns_server"      # a lookup goes to the resolver
+    assert net["tools"]["curl_web"]["target"][pc] == "load_balancer"     # a page request goes to the web front
+    assert net["tools"]["ping_gateway"]["target"][pc] == "router_dist_1_1"  # the gateway is the PC's distribution router
+    for name, tool in net["tools"].items():                              # every tool
+        assert bool(tool["target"][pc]) == catalog.BY_NAME[name].sends_traffic  # packets are drawn only for tools that send some
+
+
+def test_each_cause_has_a_place_on_the_map():                             # where a belief is drawn
+    from contracts import MUST_FAULTS                                    # the fault order of the belief
+    net = build.network_block([])                                        # the map
+    sites = net["sites"]["pc_2_1_1_1"]                                   # one entry per cause, for this user
+    assert len(sites) == len(MUST_FAULTS)                                # nine causes
+    at = dict(zip(MUST_FAULTS, sites))                                   # by name
+    assert at["dns_service_down"] == {"nodes": ["dns_server"], "links": []}  # the resolver
+    assert at["host_incorrect_gateway"] == {"nodes": ["pc_2_1_1_1"], "links": []}  # the user's own PC
+    assert at["incast_traffic_network_limitation"]["nodes"] == ["load_balancer"]  # the web front
+    assert at["ospf_neighbor_missing"]["nodes"] == ["router_dist_2_1", "router_core_2", "router_core_3", "server_access_router"]  # the path routers
+    assert at["netem_random_loss"] == {"nodes": [], "links": [["router_dist_2_1", "router_core_2"], ["router_core_2", "router_core_3"], ["router_core_3", "server_access_router"]]}  # the path cables
+
+
+def test_the_injected_fault_of_an_instance_is_placed_from_its_record():   # ground truth of the map
+    inst = [{"id": "x", "fault": "netem_random_loss", "ticket_pc": "pc_1_1_1_1", "host": "server_access_router", "intf": "eth7"},  # a cable fault
+            {"id": "y", "fault": "dns_service_down", "ticket_pc": "pc_1_1_1_1", "host": "dns_server", "intf": ""},  # a host fault
+            {"id": "z", "fault": "dns_service_down", "ticket_pc": "pc_9", "host": "nowhere", "intf": ""}]  # an invented instance of a test tree
+    truth = build.network_block(inst)["truth"]                           # one entry per instance
+    assert truth[0] == {"nodes": [], "links": [["router_core_3", "server_access_router"]]}  # eth7 of the server router faces core 3
+    assert truth[1] == {"nodes": ["dns_server"], "links": []}            # the host itself
+    assert truth[2] == {"nodes": [], "links": []}                        # unknown host: nothing is drawn, nothing breaks
+
+
+def test_page_embeds_the_map_and_the_3d_library_without_outside_links(tree, tmp_path):  # still one offline file
+    out = build.build(tmp_path / "index.html", tree["results"], tree["deviations"], tree["evidence"])  # build from the invented tree
+    page = Path(out).read_text(encoding="utf-8")                         # the page
+    assert "/*ND_THREE*/" not in page and "/*ND_OPS*/" not in page       # both placeholders were filled
+    assert "WebGLRenderer" in page                                       # the library itself is inside the file
+    assert 'data-view="ops"' in page                                     # the network view has its tab
+    assert build.outside_references(page) == []                          # nothing is fetched
+    data = json.loads(re.search(r'<script id="nd-data" type="application/json">(.*?)</script>', page, re.S).group(1))  # the data block
+    assert len(data["network"]["nodes"]) == 20                           # the map is in it

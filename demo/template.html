@@ -162,12 +162,77 @@ ul.plainlist li { margin-bottom: 0.4rem; }
 @media (max-width: 1250px) { .body { grid-template-columns: 1fr 1fr; } .body .log { grid-column: 1 / -1; order: 3; } .duo { grid-template-columns: 1fr; } }
 @media (max-width: 800px) { html { font-size: 16px; } .panels.two, .body { grid-template-columns: 1fr; } .top { flex-wrap: wrap; } }
 @media (prefers-reduced-motion: reduce) { .brow .fill, .col .stem div { transition: none; } }
+
+/* The network view keeps its own dark palette in both themes: it is a map on a dark table. */
+html.ops-on main { padding: 0; max-width: none; }
+html.ops-on .top { --surface: #020c13; --ink: #e6f8ff; --ink-2: #7fb3c6; --rule: #12384a; --rule-soft: #0d2a38; --accent: #7fe3ff; --sunk: #06202f; color: var(--ink); }
+html.ops-on body { background: #01080e; }
+.ops { --c: #7fe3ff; --c2: #39c6ee; --dimc: #5d9db4; --amber: #ffb03a; --red: #ff5a6b; --green: #3dffa0; --glass: rgba(4, 22, 34, 0.74);
+  position: relative; height: calc(100vh - 3.3rem); min-height: 620px; overflow: hidden; color: #d6f4ff; font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.04em;
+  background: radial-gradient(ellipse at 50% 38%, #0a2a3d 0%, #041521 55%, #01080e 100%); }
+.ops::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, rgba(127, 227, 255, 0.035) 0 1px, transparent 1px 4px); }
+#ops-stage { position: absolute; inset: 0; }
+#ops-stage canvas { display: block; touch-action: none; cursor: grab; }
+.ops-flat { display: none; position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); max-width: 34rem; text-align: center; color: var(--dimc); font-size: 0.9rem; }
+.ops.flat .ops-flat { display: block; }
+.ops-head { position: absolute; left: 0; right: 0; top: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; padding: 0.55rem 1rem; pointer-events: none;
+  background: linear-gradient(to bottom, rgba(1, 10, 16, 0.9), rgba(1, 10, 16, 0)); z-index: 2; }
+.ops-title { font-weight: 700; font-size: 0.86rem; letter-spacing: 0.22em; color: var(--c); }
+.ops-title span { color: var(--dimc); font-weight: 400; }
+.ops-now { justify-self: center; padding: 0.35rem 0.9rem; border: 1px solid rgba(127, 227, 255, 0.5); background: var(--glass); font-size: 0.86rem; white-space: nowrap; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
+.ops .tag { font-weight: 700; margin-right: 0.7rem; color: var(--c); }
+.ops .tag.red, .ops li.red .t { color: var(--red); } .ops .tag.amber, .ops li.amber .t { color: var(--amber); } .ops .tag.green, .ops li.green .t { color: var(--green); }
+.ops-status { justify-self: end; font-weight: 700; letter-spacing: 0.2em; color: var(--c); padding: 0.3rem 0.7rem; border-left: 3px solid currentColor; background: var(--glass); }
+.ops-status.green { color: var(--green); } .ops-status.amber { color: var(--amber); }
+.ops-panel { position: absolute; top: 3.4rem; width: 26rem; max-height: calc(100% - 9.2rem); overflow: auto; padding: 0.7rem 0.8rem; background: var(--glass); border: 1px solid rgba(127, 227, 255, 0.32); z-index: 2;
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px)); backdrop-filter: blur(2px); }
+.ops-left { left: 0.9rem; } .ops-right { right: 0.9rem; width: 24rem; display: flex; flex-direction: column; }
+.ops-cap { color: var(--c); font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; font-size: 0.68rem; margin: 0.15rem 0 0.45rem; padding-bottom: 0.25rem; border-bottom: 1px solid rgba(127, 227, 255, 0.3); }
+.ops-cap:not(:first-child) { margin-top: 0.8rem; }
+.ops-choices { display: grid; gap: 0.3rem; }
+.ops-choices label { display: grid; grid-template-columns: 5.6rem 1fr; align-items: center; gap: 0.4rem; color: var(--dimc); }
+.ops select { width: 100%; min-width: 0; background: #06202f; color: #d6f4ff; border: 1px solid rgba(127, 227, 255, 0.4); border-radius: 0; padding: 0.2rem 0.3rem; font-family: var(--mono); font-size: 0.72rem; }
+.ops-ticket { display: grid; grid-template-columns: 5.6rem 1fr; gap: 0.2rem 0.4rem; margin-top: 0.6rem; }
+.ops .k { color: var(--dimc); } .ops .v { color: #eafaff; }
+.ops-belief .row { display: grid; grid-template-columns: 14.2rem 1fr 3.2rem; align-items: center; gap: 0.4rem; padding: 0.12rem 0; color: #a8cfdc; }
+.ops-belief .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ops-belief .bar { position: relative; height: 0.55rem; background: rgba(127, 227, 255, 0.12); }
+.ops-belief .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c2); transition: width 0.5s ease; }
+.ops-belief .bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #eafaff; }
+.ops-belief .num { text-align: right; }
+.ops-belief .row.lead { color: var(--amber); } .ops-belief .row.lead .bar i { background: var(--amber); }
+.ops-belief .row.true .name::before { content: "\25B6  "; color: var(--red); }
+.ops-hint { margin-top: 0.5rem; color: var(--dimc); font-size: 0.66rem; letter-spacing: 0.02em; line-height: 1.35; }
+.ops-log { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 6rem; }
+.ops-log li { display: grid; grid-template-columns: 1.6rem 5.2rem 1fr auto; gap: 0.35rem; padding: 0.22rem 0.3rem; border-left: 2px solid transparent; color: #a8cfdc; }
+.ops-log li.now { background: rgba(127, 227, 255, 0.13); border-left-color: var(--c); color: #eafaff; }
+.ops-log .n { color: var(--dimc); } .ops-log .t { font-weight: 700; color: var(--c); } .ops-log .c { color: var(--dimc); white-space: nowrap; }
+.ops-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid rgba(127, 227, 255, 0.3); }
+.ops-meters div { display: grid; } .ops-meters .v { font-size: 1.5rem; font-weight: 700; color: var(--c); letter-spacing: 0.02em; }
+.ops-foot { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.4rem 1.4rem; align-items: center; padding: 0.6rem 1rem 0.7rem; z-index: 2;
+  background: linear-gradient(to top, rgba(1, 10, 16, 0.94), rgba(1, 10, 16, 0)); }
+.ops-transport { display: flex; align-items: center; gap: 0.35rem; grid-row: 1 / 3; }
+.ops button { font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.14em; color: var(--c); background: var(--glass); border: 1px solid rgba(127, 227, 255, 0.55); padding: 0.45rem 0.8rem; cursor: pointer; }
+.ops button:hover:not(:disabled) { background: rgba(127, 227, 255, 0.18); } .ops button:disabled { opacity: 0.35; cursor: default; }
+.ops button.go { background: var(--c); color: #021019; font-weight: 700; min-width: 5.4rem; }
+#ops-step { margin-left: 0.7rem; color: var(--c); font-weight: 700; letter-spacing: 0.16em; }
+.ops-truth { display: flex; align-items: center; gap: 0.8rem; color: var(--red); justify-self: end; }
+.ops-truth button { padding: 0.2rem 0.5rem; font-size: 0.64rem; }
+.ops-legend { white-space: nowrap; display: flex; align-items: center; gap: 0.45rem; color: var(--dimc); justify-self: end; font-size: 0.68rem; }
+.ops-legend i { width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-left: 0.6rem; box-shadow: 0 0 8px currentColor; }
+.ops-legend .c-red { background: var(--red); color: var(--red); } .ops-legend .c-amber { background: var(--amber); color: var(--amber); } .ops-legend .c-white { background: #eafaff; color: #eafaff; } .ops-legend .c-green { background: var(--green); color: var(--green); }
+.ops-legend span { margin-left: 1.2rem; }
+@media (max-width: 1250px) { .ops-panel { width: 19rem; } .ops-right { width: 19rem; } .ops-belief .row { grid-template-columns: 9.5rem 1fr 3rem; } .ops-legend span { display: none; } }
+@media (max-width: 900px) { .ops { height: auto; min-height: 0; display: flex; flex-direction: column; } #ops-stage { position: relative; height: 56vh; } .ops-head, .ops-foot, .ops-panel { position: static; width: auto; max-height: none; clip-path: none; }
+  .ops-head { grid-template-columns: 1fr; justify-items: start; } .ops-now, .ops-status { justify-self: start; white-space: normal; } .ops-foot { grid-template-columns: 1fr; } .ops-transport { grid-row: auto; flex-wrap: wrap; } .ops-truth, .ops-legend { justify-self: start; flex-wrap: wrap; } }
+@media (prefers-reduced-motion: reduce) { .ops-belief .bar i { transition: none; } }
 </style>
 </head>
 <body>
 <div class="top">
   <h1>Network Detective</h1>
   <div class="tabs" role="tablist">
+    <button role="tab" data-view="ops" aria-selected="false">Network view</button>
     <button role="tab" data-view="player" aria-selected="true">Incident player</button>
     <button role="tab" data-view="results" aria-selected="false">Results</button>
     <button role="tab" data-view="evidence" aria-selected="false">Evidence</button>
@@ -192,11 +257,47 @@ ul.plainlist li { margin-bottom: 0.4rem; }
     <div id="notes"></div>
     <div class="panels" id="panels"></div>
   </div>
+  <div class="view" id="view-ops">
+    <div class="ops" id="ops">
+      <div id="ops-stage"></div>
+      <div class="ops-flat">This browser cannot draw the 3D map. The panels below still follow the recorded steps; the Incident player tab shows the same incident in full.</div>
+      <div class="ops-head">
+        <div class="ops-title">NETWORK DETECTIVE <span>// OPERATIONS VIEW</span></div>
+        <div class="ops-now" id="ops-now"></div>
+        <div class="ops-status" id="ops-status"></div>
+      </div>
+      <div class="ops-panel ops-left">
+        <div class="ops-cap">Incident</div>
+        <div class="ops-choices" id="ops-choices"></div>
+        <div class="ops-ticket" id="ops-ticket"></div>
+        <div class="ops-cap">Belief of the agent, by cause</div>
+        <div class="ops-belief" id="ops-belief"></div>
+        <div class="ops-hint">Amber on the map: where the causes the agent suspects would sit. The white mark on each bar is the repair threshold. The red arrow marks the injected cause, which the agent does not know.</div>
+      </div>
+      <div class="ops-panel ops-right">
+        <div class="ops-cap">Actions of the agent</div>
+        <ol class="ops-log" id="ops-log"></ol>
+        <div class="ops-meters">
+          <div><span class="k">TESTS / REPAIRS</span><span class="v" id="ops-clock"></span></div>
+          <div><span class="k" id="ops-costnote">COST SO FAR</span><span class="v" id="ops-cost"></span></div>
+        </div>
+      </div>
+      <div class="ops-foot">
+        <div class="ops-transport">
+          <button type="button" id="ops-first">START</button><button type="button" id="ops-back">BACK</button><button type="button" id="ops-play" class="go">PLAY</button><button type="button" id="ops-next">NEXT</button>
+          <span id="ops-step"></span>
+        </div>
+        <div class="ops-truth"><span id="ops-truth"></span><button type="button" id="ops-reveal" aria-pressed="true">HIDE THE INJECTED FAULT</button></div>
+        <div class="ops-legend"><i class="c-red"></i>fault, user cut off<i class="c-amber"></i>suspected<i class="c-white"></i>test<i class="c-green"></i>repair, service back<span>drag: turn &middot; wheel: zoom &middot; arrows: step &middot; space: play</span></div>
+      </div>
+    </div>
+  </div>
   <div class="view" id="view-results"></div>
   <div class="view" id="view-evidence"></div>
 </main>
 <div id="tip"></div>
 <script id="nd-data" type="application/json">/*ND_DATA*/</script>
+<script>/*ND_THREE*/</script>
 <script>
 "use strict";
 // ---------- data and small helpers ----------
@@ -320,7 +421,7 @@ async function refresh() {
   drawPlayer();
 }
 const lastPos = () => Math.max(0, ...S.shown.map(x => x.run.steps.length - 1));
-function stop() { S.playing = false; clearInterval(S.timer); document.getElementById("play").textContent = "Play"; }
+function stop() { const was = S.playing; S.playing = false; clearInterval(S.timer); document.getElementById("play").textContent = "Play"; if (was && typeof OPS !== "undefined") OPS.sync(); }
 function go(p) { S.pos = Math.max(0, Math.min(lastPos(), p)); if (S.pos === lastPos()) stop(); drawPlayer(); }
 function toggle() {
   if (S.playing) { stop(); return; }
@@ -406,6 +507,7 @@ function drawPanel(x, scale) {
   return h("article", { class: "panel" }, head, h("div", { class: "body" }, h("div", { class: "log" }, h("h3", { text: "What happens" }), log, outcome), belief, cost));
 }
 function drawPlayer() {
+  if (typeof OPS !== "undefined") OPS.sync();                             // the network view follows the same step
   const box = document.getElementById("panels"), last = lastPos();
   document.getElementById("notes").replaceChildren(S.note ? h("div", { class: "note", text: S.note }) : "");
   if (!S.shown.length) { box.replaceChildren(h("div", { class: "note", text: "No trace is embedded for this choice. Rebuild the page with: uv run python -m demo.build" })); return; }
@@ -424,7 +526,7 @@ document.getElementById("back").onclick = () => { stop(); go(S.pos - 1); };
 document.getElementById("next").onclick = () => { stop(); go(S.pos + 1); };
 document.getElementById("play").onclick = toggle;
 document.addEventListener("keydown", e => {
-  if (!document.getElementById("view-player").classList.contains("on") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!(document.getElementById("view-player").classList.contains("on") || document.getElementById("view-ops").classList.contains("on")) || e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = (e.target.tagName || "").toLowerCase();
   if (tag === "input" || tag === "select" || tag === "textarea") return;
   if (e.key === "ArrowRight") { stop(); go(S.pos + 1); e.preventDefault(); }
@@ -586,7 +688,8 @@ function drawEvidence() {
 function show(view) {
   for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-selected", String(b.dataset.view === view));
   for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === "view-" + view);
-  if (view !== "player") stop();
+  if (view !== "player" && view !== "ops") stop();
+  if (typeof OPS !== "undefined") OPS.setVisible(view === "ops");
   window.scrollTo(0, 0);
 }
 for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => { show(b.dataset.view); b.blur(); };
@@ -601,6 +704,12 @@ async function probe() {                                                  // is 
     if (info.ok) { S.live = true; document.getElementById("mode").classList.add("live"); document.getElementById("modetext").textContent = "Live replay"; document.getElementById("mode").setAttribute("data-tip", "Registered arms are run now by the project's own code on the recorded measurements.\nModel arms always show their recorded trace."); }
   } catch (e) { /* opened without the server: the embedded traces are used */ }
 }
+</script>
+<script>
+/*ND_OPS*/
+</script>
+<script>
+"use strict";
 (async function start() {
   const opts = Object.fromEntries(location.hash.replace(/^#/, "").split("&").filter(Boolean).map(p => { const [k, v] = p.split("="); return [k, v === undefined ? true : decodeURIComponent(v)]; }));
   let saved = null; try { saved = localStorage.getItem("nd-theme"); } catch (e) { /* no storage */ }
@@ -617,7 +726,8 @@ async function probe() {                                                  // is 
   if (opts.seed && S.live) S.seed = Number(opts.seed);
   await refresh();
   if (opts.step) go(opts.step === "end" ? lastPos() : Number(opts.step) - 1);
-  for (const v of ["results", "evidence"]) if (opts[v]) show(v);
+  const asked = ["ops", "player", "results", "evidence"].find(v => opts[v]);   // #results, #player ... open that view; with nothing asked the map opens when the browser can draw it
+  show(asked || (OPS.canDraw() ? "ops" : "player"));
 })();
 </script>
 </body>
