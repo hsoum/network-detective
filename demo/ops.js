@@ -9,7 +9,7 @@ const OPS = (function () {
   const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let renderer = null, scene = null, camera = null, ok = false, visible = false, raf = 0, lastT = 0, shownKey = "", reveal = true, glow = null;
   const nodes = new Map(), links = new Map(), fx = [];                  // host -> drawn parts, "a|b" -> drawn cable, running animations
-  const cam = { yaw: -0.2, pitch: 0.86, dist: 44, drag: null, idle: 0, sway: 0, target: null };
+  const cam = { yaw: -0.2, pitch: 0.86, dist: 48, drag: null, idle: 0, sway: 0, target: null };
 
   // ----- where each host stands: users in front, core ring in the middle, server block at the back -----
   function place() {
@@ -138,7 +138,10 @@ const OPS = (function () {
     if (!renderer) return;
     const w = stage.clientWidth || 1, hgt = stage.clientHeight || 1;
     renderer.setSize(w, hgt, false); renderer.domElement.style.width = w + "px"; renderer.domElement.style.height = hgt + "px";
-    camera.aspect = w / hgt; camera.fov = w / hgt < 1.2 ? 58 : 42; camera.updateProjectionMatrix();
+    camera.aspect = w / hgt; camera.fov = w / hgt < 1.2 ? 58 : 42;
+    const lp = root.querySelector(".ops-left"), rp = root.querySelector(".ops-right"), box = root.getBoundingClientRect();   // keep the map in the middle of the space the two panels leave free
+    const free = lp && rp && getComputedStyle(lp).position === "absolute" ? (lp.getBoundingClientRect().right + rp.getBoundingClientRect().left) / 2 - box.left : w / 2;
+    camera.setViewOffset(w, hgt, Math.round(w / 2 - free), 0, w, hgt); camera.updateProjectionMatrix();
   }
 
   // ----- steady colours: suspicion, the injected fault, the user's service -----
@@ -247,26 +250,86 @@ const OPS = (function () {
     if (kind === "rollback") return ["CLEAN-UP", "estimated charge, nothing executed", "amber"];
     return ["ESCALATE", "handed to a human", "amber"];
   }
-  function hud(x, k, s0) {
+  // ----- the terminal: every recorded step as the command the tool ran, what came back, and what the agent concluded -----
+  let typer = 0;
+  function termBlock(x, i, k, fresh) {
+    const run = x.run, st = run.steps[i], kind = KIND[st[0]], inst = D.instances[run.instance], pc = inst.ticket_pc, next = run.steps[i + 1], out = [];
+    const line = (cls, prompt, tone, body, cost) => h("div", { class: "ln " + cls }, h("div", {}, h("span", { class: "p " + (tone || ""), text: prompt }), body), h("span", { class: "c", text: cost || "" }));
+    if (kind === "ticket") out.push(line("red", "ticket", "red", h("b", { text: pc + " › " + words(st[2]) })));
+    if (kind === "test") {
+      const tool = NET.tools[st[1]], hosts = tool ? (tool.hosts[pc] || []) : [], cmd = (D.model.commands[pc] || {})[st[1]] || st[1];
+      out.push(line("", (hosts[0] || pc) + (hosts.length > 1 ? " +" + (hosts.length - 1) : "") + " $", "", h("span", { class: "cmd", title: cmd, text: cmd })));
+      out.push(line("out late1 " + (st[2] === "ok" ? "" : "amber"), "↳", st[2] === "ok" ? "" : "amber", [h("span", { text: st[1] + ": " }), h("b", { text: words(st[2]) })], sec(st[5])));
+    }
+    if (kind === "repair") out.push(line("green", "repair ▸", "green", h("b", { text: words(st[1].replace(/^repair_/, "")) }), sec(st[5])));
+    if (kind === "verify") out.push(line(st[2] === "pass" ? "green" : "red", "check ▸", st[2] === "pass" ? "green" : "red", h("b", { text: st[2] === "pass" ? "the user's service is back" : "the service still fails" }), st[5] ? sec(st[5]) : ""));
+    if (kind === "rollback") out.push(line("amber", "clean-up ▸", "amber", h("b", { text: "estimated charge, nothing executed" }), st[5] ? sec(st[5]) : ""));
+    if (kind === "escalate") out.push(line("amber", "escalate ▸", "amber", h("b", { text: "handed to a human" + (WHY[x.row.escalation_reason] ? ": " + WHY[x.row.escalation_reason] : "") }), st[5] ? sec(st[5]) : ""));
+    if (next && kind !== "repair") {                                       // the answer of the agent: its belief after this step and what it does with it
+      const b = beliefAt(run, i), lead = leaders(b), thr = thresholdFor(run.tau, lead[0]), nk = KIND[next[0]];
+      const think = lead.length === F.length ? F.length + " causes, equally likely" : lead.length > 1 ? lead.length + " causes tied at " + pct(b[lead[0]]) : words(F[lead[0]]) + " " + pct(b[lead[0]]);
+      const then = nk === "test" ? "test " + next[1] : nk === "repair" ? (thr !== null && thr !== undefined && b[lead[0]] >= thr ? "≥ " + pct(thr) + ", repair" : "repair") : nk === "escalate" ? "escalate" : nk === "rollback" ? "clean up" : "check";
+      out.push(h("div", { class: "ln say late2" }, h("div", {}, h("span", { class: "p", text: "agent ▸" }), think, h("span", { class: "then", text: "  →  " + then }))));
+    }
+    return h("div", { class: "blk" + (i === k ? " now" + (fresh && !still ? " fresh" : "") : "") }, out);
+  }
+  function terminal(x, k, fresh) {
+    const run = x.run, box = $("ops-term"), last = k >= run.steps.length - 1, s0 = stateAt(run, k);
+    clearInterval(typer);
+    box.replaceChildren(...run.steps.slice(0, k + 1).map((st, i) => termBlock(x, i, k, fresh)));
+    if (last) box.append(h("div", { class: "fin " + (s0.fixed ? "green" : "amber"), text: (s0.fixed ? "● SERVICE RESTORED" : s0.escalated ? "● ESCALATED TO A HUMAN" : "● END OF TRACE") + "   total " + sec(x.row.cost_total_s) }));
+    else box.append(h("div", {}, h("span", { class: "p", text: "agent ▸" }), h("i", { class: "cur" })));
+    const cmd = box.querySelector(".blk.fresh .cmd");
+    if (cmd) { const full = cmd.textContent, per = Math.max(1, Math.ceil(full.length / 22)); let n = 0; cmd.textContent = "";  // the command of the new step is typed out
+      typer = setInterval(() => { n += per; cmd.textContent = full.slice(0, n); if (n >= full.length) clearInterval(typer); }, 22); }
+    $("ops-termwho").textContent = armLabel(x.arm) + (x.live ? " · live replay" : " · recorded trace");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  // ----- two small charts under the terminal: how sure the agent is, and what the incident has cost -----
+  const TERM_COL = ["#7fe3ff", "#3dffa0", "#ff4055", "#b7a5ff", "#ffb03a", "#5b8cff"];
+  function charts(x, k, thr) {
+    const run = x.run, n = run.steps.length, W = 220, H = 92, L = 30, R = 8, T = 8, B = 16, px = i => L + (n > 1 ? i * (W - L - R) / (n - 1) : 0);
+    const tone = st => ({ ticket: "#ff4055", test: "#eafaff", repair: "#3dffa0", verify: "#3dffa0", rollback: "#ffb03a", escalate: "#ffb03a" })[KIND[st[0]]];
+    const frame = (ticks, y) => [s("line", { x1: L, y1: H - B, x2: W - R, y2: H - B, stroke: "rgba(127,227,255,0.5)" }), s("line", { x1: L, y1: T, x2: L, y2: H - B, stroke: "rgba(127,227,255,0.5)" }),
+      ticks.map(([v, t]) => [s("line", { x1: L, y1: y(v), x2: W - R, y2: y(v), stroke: "rgba(127,227,255,0.12)" }), s("text", { x: L - 4, y: y(v) + 4, "text-anchor": "end", text: t })]),
+      s("text", { x: L, y: H - 3, text: "step 1" }), s("text", { x: W - R, y: H - 3, "text-anchor": "end", text: String(n) })];
+    const draw = (id, vals, y, ticks, color, extra) => {
+      const pts = vals.map((v, i) => [px(i), y(v)]);
+      $(id).replaceChildren(s("svg", { viewBox: "0 0 " + W + " " + H, role: "img" }, frame(ticks, y), extra,
+        s("polygon", { points: pts.map(p => p.join(",")).join(" ") + " " + pts[pts.length - 1][0] + "," + (H - B) + " " + L + "," + (H - B), fill: color, opacity: 0.16 }),
+        s("polyline", { points: pts.map(p => p.join(",")).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round" }),
+        pts.map((p, i) => s("circle", { cx: p[0], cy: p[1], r: i === k ? 4.5 : 3, fill: tone(run.steps[i]), stroke: "#021019", "stroke-width": 1 }))));
+    };
+    const conf = []; for (let i = 0; i <= k; i++) conf.push(Math.max(...beliefAt(run, i)));
+    const yc = v => T + (1 - v) * (H - T - B);
+    draw("ops-conf", conf, yc, [[0, "0"], [0.5, "50"], [1, "100%"]], "#ffb03a", thr === null || thr === undefined ? null :
+      [s("line", { x1: L, y1: yc(thr), x2: W - R, y2: yc(thr), stroke: "#eafaff", "stroke-width": 1.5 }), s("text", { x: W - R, y: yc(thr) + (thr > 0.8 ? 13 : -4), "text-anchor": "end", fill: "#eafaff", text: "repair at " + pct(thr) })]);
+    const costs = []; for (let i = 0; i <= k; i++) costs.push(costsAt(x, i).total);
+    const top = Math.max(x.row.cost_total_s, ...costs, 1e-9), yk = v => T + (1 - v / top) * (H - T - B);
+    draw("ops-costchart", costs, yk, [[0, "0"], [top, top < 10 ? top.toFixed(1) : top.toFixed(0)]], "#7fe3ff", null);
+    const now = costsAt(x, k), sum = now.v.reduce((a, v) => a + (v || 0), 0) || 1;
+    $("ops-split").replaceChildren(...now.v.map((v, i) => v ? h("i", { style: "width:" + (100 * v / sum).toFixed(2) + "%;background:" + TERM_COL[i], title: TERM_NAME[TERMS[i]] + " " + sec(v) }) : null).filter(Boolean));
+    const upto = run.steps.slice(0, k + 1), count = kind => upto.filter(s1 => KIND[s1[0]] === kind).length;
+    $("ops-clock").replaceChildren(h("span", {}, "TESTS", h("b", { text: String(count("test")) })), h("span", {}, "REPAIRS", h("b", { text: String(count("repair")) })),
+      ...now.v.map((v, i) => v ? h("span", {}, h("i", { style: "background:" + TERM_COL[i] }), TERM_NAME[TERMS[i]].toUpperCase(), h("b", { text: sec(v) })) : null).filter(Boolean));
+    $("ops-cost").textContent = sec(now.total); $("ops-costnote").textContent = now.end ? "FINAL COST" : "COST SO FAR";
+  }
+  function hud(x, k, s0, fresh) {
     const run = x.run, st = run.steps[k], inst = s0.inst, b = s0.belief, lead = leaders(b), thr = thresholdFor(run.tau, lead[0]), cost = costsAt(x, k);
     const [tag, text, tone] = stepLine(st);
     $("ops-now").replaceChildren(h("span", { class: "tag " + tone, text: tag }), h("span", { text: text }));
     const status = s0.fixed ? ["SERVICE RESTORED", "green"] : s0.escalated ? ["ESCALATED TO A HUMAN", "amber"] : KIND[st[0]] === "repair" ? ["REPAIRING", "green"] : ["DIAGNOSING", ""];
     $("ops-status").className = "ops-status " + status[1]; $("ops-status").textContent = status[0];
-    $("ops-ticket").replaceChildren(
-      h("div", { class: "k", text: "TICKET" }), h("div", { class: "v", text: inst.ticket_pc + " reports: " + words(inst.ticket_label || run.steps[0][2]) }),
-      h("div", { class: "k", text: "AGENT" }), h("div", { class: "v", text: armLabel(x.arm) }),
-      h("div", { class: "k", text: "REPAIRS AT" }), h("div", { class: "v", text: thr === null || thr === undefined ? "threshold " + tauText(run.tau) : "belief ≥ " + pct(thr) + (run.tau === "schedule" ? " (cost-dependent)" : "") }),
-      h("div", { class: "k", text: "USERS HIT" }), h("div", { class: "v", text: String(x.row.n_users) }));
+    const chip = (k, v, tone) => h("span", { class: tone || "" }, h("b", { text: k }), v);
+    $("ops-ticket").replaceChildren(chip("TICKET", inst.ticket_pc + " › " + words(inst.ticket_label || run.steps[0][2]), "red"), chip("USERS HIT", String(x.row.n_users)),
+      chip("REPAIRS AT", thr === null || thr === undefined ? tauText(run.tau) : "≥ " + pct(thr) + (run.tau === "schedule" ? " (cost-dependent)" : "")));
     $("ops-belief").replaceChildren(...F.map((f, i) => h("div", { class: "row" + (lead.includes(i) && lead.length < F.length ? " lead" : "") + (reveal && f === inst.fault ? " true" : "") },
       h("span", { class: "name", text: words(f) }),
       h("span", { class: "bar" }, h("i", { style: "width:" + (100 * b[i]).toFixed(1) + "%" }), thr !== null && thr !== undefined ? h("b", { style: "left:" + (100 * thr).toFixed(1) + "%" }) : null),
       h("span", { class: "num", text: pct(b[i]) }))));
-    $("ops-log").replaceChildren(...run.steps.slice(0, k + 1).map((s1, i) => { const [t1, x1, c1] = stepLine(s1); return h("li", { class: (i === k ? "now " : "") + c1 },
-      h("span", { class: "n", text: String(i + 1).padStart(2, "0") }), h("span", { class: "t", text: t1 }), h("span", { class: "x", text: x1 }), h("span", { class: "c", text: s1[5] ? sec(s1[5]) : "" })); }));
-    $("ops-log").scrollTop = $("ops-log").scrollHeight;
-    const upto = run.steps.slice(0, k + 1), count = kind => upto.filter(s1 => KIND[s1[0]] === kind).length;
-    $("ops-clock").textContent = count("test") + " / " + count("repair"); $("ops-cost").textContent = sec(cost.total); $("ops-costnote").textContent = cost.end ? "FINAL COST (RECORDED)" : "COST SO FAR";
+    terminal(x, k, fresh); charts(x, k, thr);
+    const tb = $("ops-term"); tb.scrollTop = tb.scrollHeight; requestAnimationFrame(() => { tb.scrollTop = tb.scrollHeight; });   // the newest line stays in sight
     $("ops-step").textContent = "STEP " + String(k + 1).padStart(2, "0") + " / " + String(run.steps.length).padStart(2, "0");
     $("ops-play").textContent = S.playing ? "PAUSE" : "PLAY"; $("ops-back").disabled = $("ops-first").disabled = k === 0; $("ops-next").disabled = k >= lastPos();
     $("ops-truth").textContent = reveal ? "INJECTED FAULT (hidden from the agent): " + words(inst.fault) + (inst.host ? " at " + inst.host + (inst.intf ? " " + inst.intf : "") : "") : "INJECTED FAULT: not shown";
@@ -288,8 +351,9 @@ const OPS = (function () {
     const x = S.shown[0];
     if (!x) { $("ops-now").textContent = "No trace is embedded for this choice."; return; }
     const k = Math.min(S.pos, x.run.steps.length - 1), s0 = ok ? apply(x.run, k) : stateAt(x.run, k), now = x.run.id + "|" + k;
-    hud(x, k, s0);
-    if (now !== shownKey) { shownKey = now; play(x.run, k); }
+    const fresh = now !== shownKey;
+    hud(x, k, s0, fresh);
+    if (fresh) { shownKey = now; play(x.run, k); }
   }
   function frame(ms) {
     raf = visible ? requestAnimationFrame(frame) : 0;

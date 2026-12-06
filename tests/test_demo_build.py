@@ -93,6 +93,8 @@ def tree(tmp_path):                                                      # -> di
                                                                      for h, v in summary["hypotheses"].items()])  # per hypothesis
     write_csv(results / "analysis" / "tables" / "per_fault_summary.csv", [{"arm": a, "tau": "0.9", "fault_id": FAULT, "n": 4, "cost_mean": 30.0, "cost_lo": 29.0, "cost_hi": 31.0}  # one row
                                                                            for a in "AE"])  # per arm
+    write_csv(results / "analysis" / "tables" / "reliability.csv", [{"arm": "E", "bin_lo": 0.8, "bin_hi": 0.9, "n": 0, "mean_conf": "", "accuracy": ""},  # a bin no decision fell into
+                                                                     {"arm": "E", "bin_lo": 0.9, "bin_hi": 1.0, "n": 4, "mean_conf": 0.97, "accuracy": 0.75}])  # and a bin with four decisions
     deviations = tmp_path / "DEVIATIONS.md"                              # stands for docs/DEVIATIONS.md
     deviations.write_text("# Deviation log\n\n| # | Date | Change | Against | Reason and evidence |\n|---|---|---|---|---|\n"  # header
                           "| 1 | 2026-10-14 | First change | work plan | Because of `x \\| y` |\n| 2 | 2026-10-15 | Second change | DESIGN | Evidence |\n", encoding="utf-8")  # two entries
@@ -197,6 +199,11 @@ def test_results_are_copied_from_summary_json(tree):                     # verdi
     assert data["results"]["hypotheses"]["H4"]["verdict"].startswith("not run")  # H4 stays "not run"
     assert data["results"]["arm_summary"] == summary["arm_summary"]      # registered intervals
     assert data["results"]["clustered"]["arm_summary"] == summary["clustered"]["arm_summary"]  # instance-clustered intervals
+
+
+def test_reliability_bins_with_decisions_are_copied(tree):               # stated confidence against observed accuracy, for the Results tab
+    data = build.build_data(tree["results"], tree["deviations"], tree["evidence"])  # the data block
+    assert data["results"]["reliability"] == [{"arm": "E", "bin_lo": 0.9, "bin_hi": 1.0, "n": 4.0, "mean_conf": 0.97, "accuracy": 0.75}]  # the empty bin is left out, numbers are numbers
 
 
 def test_deviations_and_evidence_are_read(tree):                         # the Evidence tab's sources
@@ -326,6 +333,8 @@ def test_page_embeds_the_map_and_the_3d_library_without_outside_links(tree, tmp_
     assert "/*ND_THREE*/" not in page and "/*ND_OPS*/" not in page       # both placeholders were filled
     assert "WebGLRenderer" in page                                       # the library itself is inside the file
     assert 'data-view="ops"' in page                                     # the network view has its tab
+    assert 'id="ops-term"' in page and 'id="ops-conf"' in page and 'id="ops-costchart"' in page  # the agent terminal and its two charts are in the view
+    assert "D.model.commands" in page                                    # the terminal prints the recorded command of each tool, not an invented one
     assert build.outside_references(page) == []                          # nothing is fetched
     data = json.loads(re.search(r'<script id="nd-data" type="application/json">(.*?)</script>', page, re.S).group(1))  # the data block
     assert len(data["network"]["nodes"]) == 20                           # the map is in it

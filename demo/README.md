@@ -21,7 +21,13 @@ One page that shows the system working, for the defense and for anyone who opens
 
 1. **Network view.** The lab drawn in 3D: the 20 hosts of `campus_lan -s s` and their cables, on a dark table.
    It opens first when the browser can draw it (WebGL), and it follows the same incident and the same step
-   as the incident player. What the colours mean:
+   as the incident player. On the right, the **agent terminal** prints each recorded step: the host and the
+   command the tool runs (from `D.model.commands`, the commands of the tool bank), the recorded result of the
+   test with its time, then the answer of the agent (its leading cause, its belief, and what it does next,
+   which is the next recorded step). The terminal shows the recorded classified result (`named_status: down`),
+   not the raw output of the command, which is not embedded in the page. Under it, two small charts: the
+   belief in the leading cause step by step against the repair threshold, and the cost step by step with a
+   bar that splits it into its terms. What the colours mean:
    - red: the user without service, and the injected fault (the agent does not know it; the button at the
      bottom right hides it);
    - amber: where the causes the agent currently suspects would sit. A host or cable glows with the belief
@@ -38,13 +44,34 @@ One page that shows the system working, for the defense and for anyone who opens
    check of the user's service, and the cost split into its six terms. The real cause is shown at the end.
    "Compare with" puts a second arm next to the first on the same incident.
    Keys: left and right arrows step, space plays or pauses, Home and End jump.
-3. **Results.** Cost by arm at threshold 0.9 with both intervals (the registered one over replays and the
-   instance-clustered one), the hypothesis verdicts H0 to H4 as written in `summary.json`, safety against
-   cost, cost by fault, and replay against the live network.
-4. **Evidence.** How many incidents, instances and tests back the numbers, the known limits, the commands
-   to reproduce, and the full deviation log.
+   Under the cost columns two small charts follow the steps: the confidence in the leading cause against
+   the repair threshold, and the cost so far. They are left out in "Compare with".
+3. **Results.** A dashboard of charts, two side by side on a wide screen:
+   - read-outs on top: mean cost of arm E, the differences E vs A and E vs B with their registered interval,
+     wrong repairs per 100, replay and live incidents;
+   - cost by arm at threshold 0.9 with both intervals (the registered one over replays and the
+     instance-clustered one);
+   - planned comparisons: the mean difference and its two intervals around a zero line, one row each. A
+     comparison much wider than the others is drawn on its own scale, marked "wider scale";
+   - the hypothesis verdicts H0 to H4 as written in `summary.json`, one card each with the number behind it,
+     and the exploratory H3 with the model arms as a tagged card;
+   - safety against cost; wrong repairs of each arm against what the threshold promises (H1);
+   - stated confidence against observed accuracy of the repair decisions, with the calibration error (ECE);
+   - the exploratory model arms next to arm E; cost by fault as a grid; replay against the live network.
+4. **Evidence.** Count tiles (incidents, instances, tests), the source files with their hash, the known
+   limits, the commands to reproduce, and the deviation log as numbered marks grouped by date: point at a
+   number for its title, click it to read the entry.
 
-The "Dark" button switches the theme.
+## Notes on or off
+
+The page opens in glance mode: charts, read-outs and short captions only. The **Notes** button in the top
+bar (or the key `n`, or `&notes=1` in the address, for example `index.html#results&notes=1`) shows the
+explanations, the longer captions and the full tables, among them the full deviation table. The choice stays
+when you change tab. Some things are shown in both modes: the "exploratory" tags, which interval is which,
+the word "estimated" on a clean-up charge, the known limits, and the "Recorded traces / Live replay" badge.
+
+The whole page has one dark theme, the one of the network view: amber is what the agent suspects, red is the
+fault and the repair threshold, green is a repair that worked and the user's service back.
 
 ## What the network view does not show
 
@@ -73,7 +100,11 @@ The "Dark" button switches the theme.
 |---|---|
 | Incident traces | `results/raw/steps/replay/*.jsonl` (and the same folder under `results/local_chat`, `local_kev`, `claude_cli*`) |
 | Incident costs and outcomes | `results/incidents_replay.csv` (one replay per instance, arm and threshold: the first seed) |
-| Results tab | `results/analysis/summary.json`, `results/analysis/tables/hypotheses.csv`, `per_fault_summary.csv` |
+| Results tab | `results/analysis/summary.json`, `results/analysis/tables/hypotheses.csv`, `per_fault_summary.csv`, `reliability.csv` |
+| Read-outs, cost by arm, safety against cost, model arms | `arm_summary` and `clustered.arm_summary` of `summary.json` |
+| Planned comparisons | `planned_comparisons` and `clustered.planned_comparisons` of `summary.json` |
+| Hypothesis cards, wrong repairs against the promise | `hypotheses` (H1: its `rows`) and `h3_exploratory` of `summary.json`, `hypotheses.csv` |
+| Stated confidence against observed accuracy | `reliability.csv` (the bins that hold repair decisions) and `calibration` of `summary.json` |
 | Live incidents | `results/incidents_live.csv` |
 | Instances and tickets | `results/bank/instances.jsonl` |
 | Deviations | `docs/DEVIATIONS.md` |
@@ -90,7 +121,7 @@ An incident that fails this check is flagged in the player and counted on the Ev
 The build does not run the tests. If this file exists, the Evidence tab shows its content:
 
 ```json
-{"tests_collected": 1187, "tests_passed": 1166, "date": "2026-12-06", "command": "uv run pytest tests -q", "note": ""}
+{"tests_collected": 1188, "tests_passed": 1167, "date": "2026-12-06", "command": "uv run pytest tests -q", "note": ""}
 ```
 
 Only `tests_collected` is needed; the other keys are optional. Without the file the tab says that the count

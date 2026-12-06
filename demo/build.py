@@ -354,7 +354,7 @@ def network_block(instances: list[dict], topology: Path = TOPOLOGY) -> dict:  # 
 
 
 def results_block(results: Path) -> dict:                                # results folder -> what the Results tab shows
-    """summary.json as it is, plus the hypothesis and per-fault tables written by the analysis."""
+    """summary.json as it is, plus the hypothesis, per-fault and reliability tables written by the analysis."""
     summary = read_json(Path(results) / "analysis" / "summary.json", {}) or {}  # the analysis' own numbers
     tables = Path(results) / "analysis" / "tables"                       # its tables
     block = {k: summary.get(k) for k in ("tau", "n_boot", "seed", "n_incidents", "arm_summary", "planned_comparisons", "extra_comparisons",  # copied unchanged
@@ -369,6 +369,8 @@ def results_block(results: Path) -> dict:                                # resul
     tau = str(block["tau"])                                              # the primary threshold
     block["per_fault"] = [{k: number(v) if k not in ("arm", "tau", "fault_id") else v for k, v in row.items()}  # numbers as numbers
                           for row in read_csv(tables / "per_fault_summary.csv") if row.get("tau") == tau]  # at the primary threshold only
+    block["reliability"] = [{k: number(v) if k != "arm" else v for k, v in row.items()}  # stated confidence and observed accuracy, numbers as numbers
+                            for row in read_csv(tables / "reliability.csv") if number(row.get("n")) not in (0.0, "", None)]  # only the bins a repair decision fell into
     return block                                                         # for the Results tab
 
 
