@@ -17,6 +17,30 @@ One page that shows the system working, for the defense and for anyone who opens
   code (`agent/runner.py`, the same call as `experiments/e4_replay.py`) runs that replay incident on the spot.
   Use `--port 0` if the port is taken.
 
+## Live mode: a real fault in the running lab
+
+```bash
+uv run python -m demo.serve --live-session <NIKA session id>   # the lab must be running and healthy
+```
+
+With `--live-session`, the Network view shows a red button, INJECT LIVE. It injects the fault chosen in the
+FAULT list into the running lab (`faults.inject`, the same call as `experiments/e5_live.py`), waits for the
+user check to fail, and lets the chosen arm (A, B or E) work on the real network. Every step reaches the page
+when it is recorded: the command that is running, its result, the belief of the arm, the repair, the user
+check. When the incident ends, the lab is reset (`faults.reset`) and the page says whether it is healthy again.
+
+- The code is `demo/live.py`; the endpoints are `POST /api/live/start`, `GET /api/live/events` and
+  `GET /api/live/status`, on 127.0.0.1 only. A link cannot start an incident (POST only, same origin only).
+- One incident at a time. The choices are locked while a fault is in the lab.
+- A link fault can take up to about two minutes to become effective before the ticket; a DNS fault a few seconds.
+- If the user check stays normal, the page says that nobody would open a ticket and the agent is not called.
+- If the reset does not heal the lab, the button stays disabled and the page says so. Nothing starts a new lab
+  by itself.
+- A live demo run is not a result: it is written to `demo/live_runs/` (not in git), never to `results/`, and
+  the analysis never reads it. The page labels it "Live on the lab, not a recorded result".
+- The only change outside `demo/` is an optional `on_step` argument of `agent.runner.run_incident`: a function
+  that receives each step record when it is made. Without it the runner behaves as before.
+
 ## The four tabs
 
 1. **Network view.** The lab drawn in 3D: the 20 hosts of `campus_lan -s s` and their cables, on a dark table.
@@ -128,7 +152,7 @@ An incident that fails this check is flagged in the player and counted on the Ev
 The build does not run the tests. If this file exists, the Evidence tab shows its content:
 
 ```json
-{"tests_collected": 1188, "tests_passed": 1167, "date": "2026-12-06", "command": "uv run pytest tests -q", "note": ""}
+{"tests_collected": 1194, "tests_passed": 1173, "date": "2026-12-06", "command": "uv run pytest tests -q", "note": ""}
 ```
 
 Only `tests_collected` is needed; the other keys are optional. Without the file the tab says that the count

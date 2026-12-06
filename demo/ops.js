@@ -274,19 +274,24 @@ const OPS = (function () {
     return h("div", { class: "blk" + (i === k ? " now" + (fresh && !still ? " fresh" : "") : "") }, out);
   }
   function terminal(x, k, fresh) {
-    const run = x.run, box = $("ops-term"), last = k >= run.steps.length - 1, s0 = stateAt(run, k);
+    const run = x.run, box = $("ops-term"), last = k >= run.steps.length - 1 && !run.pending, s0 = stateAt(run, k), ph = run.phases || [];
     clearInterval(typer);
-    box.replaceChildren(...run.steps.slice(0, k + 1).map((st, i) => termBlock(x, i, k, fresh)));
+    box.replaceChildren(...ph.filter(p => p.name === "inject" || p.name === "ticket").map(phaseLine), ...run.steps.slice(0, k + 1).map((st, i) => termBlock(x, i, k, fresh)));
     if (last) box.append(h("div", { class: "fin " + (s0.fixed ? "green" : "amber"), text: (s0.fixed ? "● SERVICE RESTORED" : s0.escalated ? "● ESCALATED TO A HUMAN" : "● END OF TRACE") + (s0.fixed ? " at T+ " + sec(x.row.t_restore_s) : "") + "   cost charged " + sec(x.row.cost_total_s) }));
-    else if (S.playing) {                                                  // while the clock runs towards the next step, say what is running
+    else if (run.pending && k >= run.steps.length - 1) {                   // live: the command that is running in the lab right now
+      const r = run.running, pc = D.instances[run.instance].ticket_pc, tool = r && NET.tools[r.name], hosts = tool ? (tool.hosts[pc] || []) : [];
+      const what = !r ? ["agent ▸", "deciding"] : r.kind === "test" ? [(hosts[0] || pc) + " $", (D.model.commands[pc] || {})[r.name] || r.name] : ["repair ▸", words(r.name.replace(/^repair_/, "")) + " (repair, settling wait, user check)"];
+      box.append(h("div", { class: "blk now run" }, h("div", { class: "ln" }, h("div", {}, h("span", { class: "p", text: what[0] }), h("span", { class: r && r.kind === "test" ? "cmd" : "", text: what[1] }), " ", h("i", { class: "cur" })), h("span", { class: "c", text: r ? "running live" : "" }))));
+    } else if (S.playing) {                                                // while the clock runs towards the next step, say what is running
       const nx = run.steps[k + 1], nk = KIND[nx[0]], pc = D.instances[run.instance].ticket_pc, tool = NET.tools[nx[1]], hosts = tool ? (tool.hosts[pc] || []) : [];
       const what = nk === "test" ? [(hosts[0] || pc) + " $", (D.model.commands[pc] || {})[nx[1]] || nx[1]] : nk === "repair" ? ["repair ▸", words(nx[1].replace(/^repair_/, ""))] : nk === "verify" ? ["check ▸", "is the user's service back?"] : nk === "rollback" ? ["clean-up ▸", "estimated charge"] : ["escalate ▸", "handing to a human"];
       box.append(h("div", { class: "blk now run" }, h("div", { class: "ln" }, h("div", {}, h("span", { class: "p", text: what[0] }), h("span", { class: nk === "test" ? "cmd" : "", text: what[1] }), " ", h("i", { class: "cur" })), h("span", { class: "c", text: "running" }))));
     } else box.append(h("div", {}, h("span", { class: "p", text: "agent ▸" }), h("i", { class: "cur" })));
+    if (last || !run.pending) box.append(...ph.filter(p => p.name !== "inject" && p.name !== "ticket" && p.name !== "agent" && (last || p.bad)).map(phaseLine));
     const cmd = box.querySelector(".blk.fresh .cmd");
     if (cmd && !S.playing) { const full = cmd.textContent, per = Math.max(1, Math.ceil(full.length / 22)); let n = 0; cmd.textContent = "";  // the command of the new step is typed out
       typer = setInterval(() => { n += per; cmd.textContent = full.slice(0, n); if (n >= full.length) clearInterval(typer); }, 22); }
-    $("ops-termwho").textContent = armLabel(x.arm) + (x.live ? " · live replay" : " · recorded trace");
+    $("ops-termwho").textContent = armLabel(x.arm) + (x.lab ? " · LIVE ON THE LAB" : x.live ? " · live replay" : " · recorded trace");
     box.scrollTop = box.scrollHeight;
   }
 
@@ -323,7 +328,7 @@ const OPS = (function () {
     const run = x.run, st = run.steps[k], inst = s0.inst, b = s0.belief, lead = leaders(b), thr = thresholdFor(run.tau, lead[0]), cost = costsAt(x, k);
     const [tag, text, tone] = stepLine(st);
     $("ops-now").replaceChildren(h("span", { class: "tag " + tone, text: tag }), h("span", { text: text }));
-    const status = s0.fixed ? ["SERVICE RESTORED", "green"] : s0.escalated ? ["ESCALATED TO A HUMAN", "amber"] : KIND[st[0]] === "repair" ? ["REPAIRING", "green"] : ["DIAGNOSING", ""];
+    const status = s0.fixed ? ["SERVICE RESTORED", "green"] : s0.escalated ? ["ESCALATED TO A HUMAN", "amber"] : KIND[st[0]] === "repair" ? ["REPAIRING", "green"] : [(x.lab && run.pending ? "LIVE · " : "") + "DIAGNOSING", x.lab && run.pending ? "red" : ""];
     $("ops-status").className = "ops-status " + status[1]; $("ops-status").textContent = status[0];
     const chip = (k, v, tone) => h("span", { class: tone || "" }, h("b", { text: k }), v);
     $("ops-ticket").replaceChildren(chip("TICKET", inst.ticket_pc + " › " + words(inst.ticket_label || run.steps[0][2]), "red"), chip("USERS HIT", String(x.row.n_users)),
@@ -348,10 +353,35 @@ const OPS = (function () {
       sel("THRESHOLD", S.tau, c.taus.map(t => [t, tauText(t)]), v => { S.tau = v; }));
   }
 
+  // ----- live mode: the button, and the screen between the injection and the ticket -----
+  const phaseLine = p => h("div", { class: "ln lab" + (p.bad ? " bad" : "") }, h("div", {}, h("span", { class: "p", text: "lab ▸" }), p.text), h("span", { class: "c", text: p.t === undefined ? "" : "T+ " + p.t.toFixed(1) + " s" }));
+  function labPanel() {
+    const box = $("ops-lab"), btn = $("ops-inject"), note = $("ops-labnote"); box.hidden = !LAB.on; if (!LAB.on) return;
+    const arm = LAB.arms.includes(S.arm) ? S.arm : "E";
+    btn.textContent = LAB.busy ? "LIVE INCIDENT RUNNING…" : "● INJECT LIVE · ARM " + arm; btn.disabled = LAB.busy || !LAB.healthy;
+    note.className = LAB.note || !LAB.healthy ? "bad" : ""; note.textContent = LAB.note || (!LAB.healthy ? "The last reset did not heal the lab. Check it before another live incident." : "Real fault in the running lab (session " + LAB.session + "). The lab is reset afterwards.");
+  }
+  function before(x) {
+    const run = x.run, inst = D.instances[run.instance], truth = NET.truth[run.instance];
+    for (const n of nodes.values()) { n.heat = 0; n.truth = ""; n.user = ""; } for (const l of links.values()) { l.heat = 0; l.truth = ""; }
+    if (truth) { for (const id of truth.nodes) if (nodes.has(id)) nodes.get(id).truth = "fault"; for (const [a, b] of truth.links) if (links.has(key(a, b))) links.get(key(a, b)).truth = "fault"; }
+    const last = run.phases[run.phases.length - 1], stuck = !run.pending;
+    $("ops-now").replaceChildren(h("span", { class: "tag red", text: "LIVE" }), h("span", { text: last ? last.text : "starting" }));
+    $("ops-status").className = "ops-status " + (stuck ? "amber" : "red"); $("ops-status").textContent = stuck ? "NO INCIDENT" : inst ? "FAULT INJECTED" : "INJECTING";
+    $("ops-ticket").replaceChildren(h("span", { class: "red" }, h("b", { text: "LIVE" }), inst ? words(inst.fault) + " at " + inst.host + (inst.intf ? " " + inst.intf : "") : "injecting…"));
+    $("ops-belief").replaceChildren(); $("ops-conf").replaceChildren(); $("ops-costchart").replaceChildren(); $("ops-split").replaceChildren(); $("ops-clock").replaceChildren(); $("ops-cost").textContent = "";
+    $("ops-term").replaceChildren(...run.phases.map(phaseLine), stuck ? null : h("div", {}, h("span", { class: "p", text: "lab ▸" }), h("i", { class: "cur" })));
+    $("ops-termwho").textContent = "arm " + x.arm + " · LIVE ON THE LAB"; $("ops-step").textContent = "LIVE"; $("ops-truth").textContent = inst && reveal ? "INJECTED FAULT (hidden from the agent): " + words(inst.fault) + " at " + inst.host + (inst.intf ? " " + inst.intf : "") : "";
+    const now = "before|" + run.phases.length + "|" + (inst ? 1 : 0);
+    if (ok && now !== shownKey) { shownKey = now; if (truth) { for (const id of truth.nodes) pulse(id, COL.red, 3, 0.22); for (const [a, b] of truth.links) flashLink(a, b, COL.red); } }
+  }
+
   // ----- called by the page after every change of step or choice -----
   function sync() {
     if (!visible) return;
     choices();
+    labPanel();
+    if (LAB.x && !LAB.x.run.steps.length) { before(LAB.x); return; }       // a live incident before its ticket: the fault is going in
     const x = S.shown[0];
     if (!x) { $("ops-now").textContent = "No trace is embedded for this choice."; return; }
     const k = Math.min(S.pos, x.run.steps.length - 1), s0 = ok ? apply(x.run, k) : stateAt(x.run, k), now = x.run.id + "|" + k;
@@ -380,7 +410,7 @@ const OPS = (function () {
   function canDraw() {                                                   // asked before the view is made the opening one
     try { const c = document.createElement("canvas"); return typeof THREE !== "undefined" && !!(c.getContext("webgl2") || c.getContext("webgl")); } catch (e) { return false; }
   }
-  $("ops-first").onclick = () => go(0); $("ops-back").onclick = () => go(S.pos - 1); $("ops-next").onclick = () => go(S.pos + 1); $("ops-play").onclick = () => toggle(); $("ops-speed").onclick = () => nextSpeed();
+  $("ops-first").onclick = () => go(0); $("ops-back").onclick = () => go(S.pos - 1); $("ops-next").onclick = () => go(S.pos + 1); $("ops-play").onclick = () => toggle(); $("ops-speed").onclick = () => nextSpeed(); $("ops-inject").onclick = () => labStart();
   $("ops-reveal").onclick = e => { reveal = !reveal; e.target.setAttribute("aria-pressed", String(reveal)); e.target.textContent = reveal ? "HIDE THE INJECTED FAULT" : "SHOW THE INJECTED FAULT"; sync(); };
   return { sync, setVisible, canDraw, look: (yaw, pitch, dist) => { cam.yaw = yaw; cam.pitch = pitch; cam.dist = dist; cam.idle = -1e9; }, state: () => ({ ok, visible, nodes: nodes.size, links: links.size, fx: fx.length }) };
 })();

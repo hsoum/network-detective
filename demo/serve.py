@@ -78,7 +78,7 @@ class ReplayEngine:                                                      # runs 
                         "row": build.encode_row(row), "steps": build.encode_steps(trace), "consistent": build.steps_match_row(trace, row)}}  # same format as the page
 
 
-def make_handler(engine: ReplayEngine, page: Path, verbose: bool = False):  # engine, page file -> request handler class
+def make_handler(engine: ReplayEngine, page: Path, verbose: bool = False, live=None):  # engine, page file, optional live engine -> request handler class
     """The request handler: the page, a health probe and the replay endpoint; nothing else is served."""
 
     class Handler(BaseHTTPRequestHandler):                               # one instance per request
@@ -106,6 +106,13 @@ def make_handler(engine: ReplayEngine, page: Path, verbose: bool = False):  # en
                 self.send(204, b"", "image/x-icon")                      # no icon and no error in the browser console
             elif url.path == "/api/health":                              # the page asks this to know whether live replay is available
                 self.send_json(200, {"ok": True, "arms": list(engine.arms), "taus": list(engine.taus), "instances": engine.instances, "max_seed": MAX_SEED})  # what is accepted
+            elif url.path == "/api/live/status":                         # the page asks whether a lab is attached
+                self.send_json(200, live.status() if live else {"available": False, "busy": False, "healthy": True})  # no lab: the button stays hidden
+            elif url.path == "/api/live/events":                         # the page polls the running live incident
+                since = parse_qs(url.query).get("since", ["0"])[0]       # events already seen
+                self.send_json(200, live.events(int(since) if since.isdigit() else 0) if live else {"job": 0, "events": [], "done": True})  # the new ones
+            elif url.path == "/api/live/start":                          # injecting a fault is never done by a link
+                self.send_json(405, {"error": "use POST"})               # refused
             elif url.path == "/api/replay":                              # run one incident now
                 try:                                                     # every parameter is checked first
                     args = engine.validate(parse_qs(url.query, keep_blank_values=True))  # known values only
@@ -116,6 +123,28 @@ def make_handler(engine: ReplayEngine, page: Path, verbose: bool = False):  # en
             else:                                                        # anything else
                 self.send_json(404, {"error": "not found"})              # no file of this computer is served
 
+        def do_POST(self) -> None:                                       # the one action that changes the lab
+            url = urlsplit(self.path)                                    # path and query string
+            if url.path != "/api/live/start":                            # nothing else is posted
+                self.send_json(405, {"error": "method not allowed"})     # refused, as before the live mode existed
+                return                                                   # nothing was started
+            origin = self.headers.get("Origin")                          # set by browsers on a POST
+            if origin and urlsplit(origin).hostname not in ("127.0.0.1", "localhost"):  # another site asked this browser to post here
+                self.send_json(403, {"error": "live incidents start from this page only"})  # refused
+                return                                                   # nothing was started
+            q = {k: v[0] for k, v in parse_qs(url.query, keep_blank_values=True).items()}  # single values
+            try:                                                         # every parameter is checked first
+                if live is None:                                         # no lab attached
+                    raise BadRequest("live mode is off: start the server with --live-session <NIKA session id>")  # say how to turn it on
+                job = live.start(q.get("fault", ""), q.get("arm", ""), q.get("tau", ""), q.get("seed", "1000"))  # inject now
+            except ValueError as err:                                    # unknown value (BadRequest is a ValueError, also when this file runs as __main__)
+                self.send_json(400, {"error": str(err)})                 # say why
+                return                                                   # nothing was started
+            except RuntimeError as err:                                  # busy
+                self.send_json(409, {"error": str(err)})                 # one fault at a time
+                return                                                   # nothing was started
+            self.send_json(200, {"job": job})                            # started
+
         def log_message(self, fmt: str, *args) -> None:                  # request log
             if verbose:                                                  # quiet unless asked
                 super().log_message(fmt, *args)                          # the standard log line on stderr
@@ -123,9 +152,9 @@ def make_handler(engine: ReplayEngine, page: Path, verbose: bool = False):  # en
     return Handler                                                       # the class the server instantiates
 
 
-def make_server(engine: ReplayEngine, page: Path = build.DEMO / "index.html", port: int = 8765, verbose: bool = False) -> HTTPServer:  # engine, page, port -> server (not started)
+def make_server(engine: ReplayEngine, page: Path = build.DEMO / "index.html", port: int = 8765, verbose: bool = False, live=None) -> HTTPServer:  # engine, page, port, optional live engine -> server (not started)
     """A server bound to 127.0.0.1; port 0 lets the system pick a free port."""
-    return HTTPServer((HOST, port), make_handler(engine, page, verbose))  # loopback only
+    return HTTPServer((HOST, port), make_handler(engine, page, verbose, live))  # loopback only
 
 
 def main(argv: list[str] | None = None) -> int:                          # optional argument list -> exit code
@@ -135,14 +164,17 @@ def main(argv: list[str] | None = None) -> int:                          # optio
     ap.add_argument("--results", default=str(build.ROOT / "results"), help="recorded results folder (read only)")  # input
     ap.add_argument("--page", default=str(build.DEMO / "index.html"), help="page to serve")  # input
     ap.add_argument("--verbose", action="store_true", help="print one line per request")  # request log
+    ap.add_argument("--live-session", default="", help="NIKA session id of a running lab: turns on the live mode (faults are injected into that lab)")  # off unless asked
     args = ap.parse_args(argv)                                           # parse the command line
     engine = ReplayEngine(args.results)                                  # load the bank once
     try:                                                                 # the port may be taken
-        httpd = make_server(engine, Path(args.page), args.port, args.verbose)  # bind
+        from demo.live import LiveEngine                                 # imported here: demo.live imports this module's names lazily
+        live = LiveEngine(args.live_session, engine) if args.live_session else None  # only when a session was named
+        httpd = make_server(engine, Path(args.page), args.port, args.verbose, live)  # bind
     except OSError as err:                                               # for example a second copy already running
         print(f"cannot listen on {HOST}:{args.port} ({err}); try --port 0", file=sys.stderr)  # say what to do
         return 1                                                         # failure
-    print(f"Network Detective demo: http://{HOST}:{httpd.server_address[1]}/  (Ctrl+C to stop)", flush=True)  # where to open it
+    print(f"Network Detective demo: http://{HOST}:{httpd.server_address[1]}/  (Ctrl+C to stop)" + (f"  live mode on session {args.live_session}" if args.live_session else ""), flush=True)  # where to open it
     try:                                                                 # until interrupted
         httpd.serve_forever()                                            # serve
     except KeyboardInterrupt:                                            # Ctrl+C

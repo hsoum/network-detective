@@ -57,6 +57,7 @@ class Run:                                                  # state of one incid
     first_fault: str | None = None                          # fault targeted by the first repair
     first_conf: float | None = None                         # confidence at the first repair
     first_correct: bool | None = None                       # was the first repair aimed at the true fault
+    on_step: object = None                                  # optional callable given every StepRecord as it is recorded (a live view listens here)
 
 
 def build_result(result_cls, identity: dict, costs: dict, outcomes: dict):                              # record class, identity, costs, outcomes -> one result row
@@ -80,6 +81,8 @@ def add_step(run: Run, kind: str, name: str, label: str, belief: np.ndarray, eig
                                 belief=tuple(float(x) for x in belief), eig_bits=float(eig_bits), cost_s=float(cost_s),  # what it knew and paid
                                 runner_up=runner_up, ratio_best=float(ratio_best), ratio_runner_up=float(ratio_runner_up),  # the alternative
                                 elapsed_s=float(run.env.elapsed())))                                    # when it finished
+    if run.on_step is not None:                                                                         # somebody is watching the incident
+        run.on_step(run.steps[-1])                                                                      # tell them now, not at the end
 
 
 def timed(run: Run, fn, *args, **kwargs):                   # run, function, its arguments -> the function's result
@@ -201,7 +204,7 @@ def provider_tag(arm, allow_mock: bool) -> str:               # arm, mock switch
 
 
 def run_incident(env, arm, tau_spec: str, model: CostModel, incident_meta: dict, *, result_cls=IncidentResult,  # environment, arm, threshold, cost model, identity -> (row, steps)
-                 cpu_clock=time.process_time, allow_mock: bool = False, side: dict | None = None):      # optional result class, CPU clock (fakeable in tests), dry-run switch, side log of model calls
+                 cpu_clock=time.process_time, allow_mock: bool = False, side: dict | None = None, on_step=None):  # optional result class, CPU clock (fakeable in tests), dry-run switch, side log of model calls, step listener
     """Run one incident with one arm (DESIGN 7.1) and return (result row, step records)."""
     meta = check_meta(incident_meta)                                                                    # identity of this incident
     tau_spec = str(tau_spec)                                                                            # "0.9", "schedule", ...
@@ -209,7 +212,7 @@ def run_incident(env, arm, tau_spec: str, model: CostModel, incident_meta: dict,
     tag = provider_tag(arm, allow_mock)                                                                 # fail now if a mock would label a real results row
     n = len(model.faults)                                                                               # number of hypotheses
     prior = np.full(n, 1.0 / n)                                                                         # uniform prior over the nine faults
-    run = Run(env=env, arm=arm, model=model, tau_spec=tau_spec, truth=meta["fault_id"], cpu_clock=cpu_clock, ticket_pc=meta["ticket_pc"])  # fresh state
+    run = Run(env=env, arm=arm, model=model, tau_spec=tau_spec, truth=meta["fault_id"], cpu_clock=cpu_clock, ticket_pc=meta["ticket_pc"], on_step=on_step)  # fresh state
     run.incident_id = meta.get("incident_id") or f"{meta['mode']}-{arm.name}-{tau_spec}-{meta['instance_id']}-{meta['seed']}"  # unique per incident
     run.n_users = int(env.n_users())                                                                    # measured before any repair
     ticket = env.ticket_label()                                                                         # observation 0

@@ -29,3 +29,5 @@ Thumbs.db
 *.vrb
 # Test runner cache
 .pytest_cache/
+# Runs of the demo's live mode: kept on this computer, not results
+demo/live_runs/

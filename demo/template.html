@@ -306,6 +306,9 @@ html.ops-on body { background: #01080e; }
 .ops select { width: 100%; min-width: 0; background: #06202f; color: #d6f4ff; border: 1px solid rgba(127, 227, 255, 0.4); border-radius: 0; padding: 0.2rem 0.3rem; font-family: var(--mono); font-size: 0.72rem; }
 .ops-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.55rem; }
 .ops-chips span { padding: 0.14rem 0.45rem; border: 1px solid rgba(127, 227, 255, 0.3); color: #eafaff; white-space: nowrap; } .ops-chips span b { color: var(--dimc); font-weight: 400; margin-right: 0.4rem; } .ops-chips span.red { border-color: var(--red); }
+.ops-lab { margin-top: 0.55rem; } .ops-lab button { width: 100%; border-color: var(--red); color: #ffd9de; font-weight: 700; } .ops-lab button:hover:not(:disabled) { background: rgba(255, 64, 85, 0.22); } .ops-lab div { margin-top: 0.3rem; color: var(--dimc); font-size: 0.66rem; } .ops-lab div.bad { color: var(--red); }
+.ops-term .lab { color: #a8cfdc; } .ops-term .lab .p { color: var(--red); } .ops-term .lab.bad { color: var(--red); } .ops-term .lab .c { float: right; color: var(--dimc); }
+.ops-status.red { color: var(--red); }
 .ops-key { margin-top: 0.4rem; color: var(--dimc); font-size: 0.66rem; } .ops-key i { display: inline-block; vertical-align: middle; margin: 0 0.35rem 0 0; } .ops-key .tru { margin-left: 0.9rem; }
 .ops-key .thr { width: 2px; height: 0.8rem; background: #eafaff; } .ops-key .tru { border-left: 0.5rem solid var(--red); border-top: 0.3rem solid transparent; border-bottom: 0.3rem solid transparent; }
 .ops .k { color: var(--dimc); } .ops .v { color: #eafaff; }
@@ -398,6 +401,7 @@ html.ops-on body { background: #01080e; }
         <div class="ops-cap">Incident</div>
         <div class="ops-choices" id="ops-choices"></div>
         <div class="ops-chips" id="ops-ticket"></div>
+        <div class="ops-lab" id="ops-lab" hidden><button type="button" id="ops-inject"></button><div id="ops-labnote"></div></div>
         <div class="ops-cap">Belief by cause</div>
         <div class="ops-belief" id="ops-belief"></div>
         <div class="ops-key"><i class="thr"></i>repair threshold<i class="tru"></i>injected fault (agent cannot see it)</div>
@@ -541,6 +545,8 @@ async function getRun(arm) {                                              // the
 }
 let ticket = 0;                                                           // guards against an older answer arriving after a newer choice
 async function refresh() {
+  if (LAB.busy) { drawPlayer(); return; }                                 // a fault is in the lab: the choices wait until it is reset
+  LAB.x = null;                                                           // any new choice leaves the live incident
   stop(); S.note = ""; drawChoices();
   const mine = ++ticket, arms = [S.arm].concat(S.cmp ? [S.cmp] : []);
   const got = await Promise.all(arms.map(getRun));
@@ -554,6 +560,7 @@ const lastPos = () => Math.max(0, ...S.shown.map(x => x.run.steps.length - 1));
 const SPEEDS = [1, 4, 16];
 function clockAt(k) { const x = S.shown[0]; return x ? x.run.steps[Math.max(0, Math.min(k, x.run.steps.length - 1))][9] : 0; }   // recorded seconds since the fault, after step k
 function clockNow() {                                                     // while playing, the clock runs on until the next step arrives
+  if (LAB.x && LAB.x.run.pending) return LAB.t0 ? (performance.now() - LAB.t0) / 1000 : 0;   // a live incident: real seconds since the injection
   if (!S.playing || S.pos >= lastPos()) return clockAt(S.pos);
   return Math.min(clockAt(S.pos + 1), clockAt(S.pos) + (performance.now() - S.t0) / 1000 * S.speed);
 }
@@ -562,8 +569,8 @@ function arm() {                                                          // wai
   S.t0 = performance.now(); S.timer = setTimeout(() => go(S.pos + 1), Math.max(900, (clockAt(S.pos + 1) - clockAt(S.pos)) * 1000 / S.speed));
 }
 function tick() {                                                         // the clock read-outs of both views
-  const x = S.shown[0]; if (!x) return;
-  const end = clockAt(lastPos()), txt = "T+ " + clockNow().toFixed(1) + " s", of = " of " + end.toFixed(1) + " s", sp = S.speed === 1 ? "1× real time" : S.speed + "× faster";
+  const x = (LAB.x && LAB.x.run.pending) ? LAB.x : S.shown[0]; if (!x) return;
+  const end = clockAt(lastPos()), txt = "T+ " + clockNow().toFixed(1) + " s", of = LAB.x && LAB.x.run.pending ? " live" : " of " + end.toFixed(1) + " s", sp = S.speed === 1 ? "1× real time" : S.speed + "× faster";
   const a = document.getElementById("clock"), b = document.getElementById("ops-timer"), c = document.getElementById("speed"), d = document.getElementById("ops-speed");
   if (a) a.replaceChildren(h("b", { text: txt }), of); if (b) b.replaceChildren("CLOCK ", h("b", { text: txt }), h("span", { text: of + " since the fault" }));
   if (c) c.textContent = "Speed: " + sp; if (d) d.textContent = sp.toUpperCase();
@@ -573,11 +580,13 @@ setInterval(tick, 100);
 function stop() { const was = S.playing; S.playing = false; clearTimeout(S.timer); document.getElementById("play").textContent = "Play"; if (was && typeof OPS !== "undefined") OPS.sync(); }
 function go(p) { S.pos = Math.max(0, Math.min(lastPos(), p)); if (S.pos === lastPos()) stop(); drawPlayer(); arm(); tick(); }
 function toggle() {
+  if (LAB.busy) return;                                                   // a live incident sets its own pace
   if (S.playing) { stop(); return; }
   if (S.pos >= lastPos()) S.pos = 0;
   S.playing = true; document.getElementById("play").textContent = "Pause"; drawPlayer(); arm(); tick();
 }
 function beliefAt(run, k) {                                               // belief after step k: the one the agent acted on at the next step
+  if (run.pending && run.belief && k >= run.steps.length - 1) return run.belief.map(v => v / D.belief_scale);   // live: the belief just sent by the arm
   const st = run.steps[Math.min(k + 1, run.steps.length - 1)];
   return st[3].map(v => v / D.belief_scale);
 }
@@ -589,7 +598,7 @@ function thresholdFor(tau, lead) {
   return Number(tau);
 }
 function costsAt(x, k) {                                                  // the six terms after step k; at the last step they are the recorded row itself
-  const st = x.run.steps, end = k >= st.length - 1, r = x.row;
+  const st = x.run.steps, end = k >= st.length - 1 && !x.run.pending, r = x.row;
   if (end) return { v: TERMS.map(t => r[t]), total: r.cost_total_s, end };
   let tests = 0, rep = 0, dmg = 0, esc = 0;
   for (let i = 0; i <= k; i++) { const kind = KIND[st[i][0]], c = st[i][5]; if (kind === "test") tests += c; else if (kind === "repair" || kind === "verify") rep += c; else if (kind === "rollback") dmg += c; else if (kind === "escalate") esc += c; }
@@ -630,12 +639,12 @@ function stepTone(st) {                                                    // co
   return "amber";
 }
 function drawPanel(x, scale) {
-  const run = x.run, n = run.steps.length, k = Math.min(S.pos, n - 1), end = k === n - 1, arm = D.arms[x.arm], inst = D.instances[run.instance];
+  const run = x.run, n = run.steps.length, k = Math.min(S.pos, n - 1), end = k === n - 1 && !run.pending, arm = D.arms[x.arm], inst = D.instances[run.instance];
   const b = beliefAt(run, k), was = k === 0 ? run.steps[0][3].map(v => v / D.belief_scale) : beliefAt(run, k - 1);
   const tops = leaders(b), lead = tops[0], thr = thresholdFor(run.tau, lead), truth = F.indexOf(inst.fault), c = costsAt(x, k);
   const head = h("header", {}, h("h2", { text: arm.exploratory ? "Arm " + arm.name : "Arm " + x.arm + ": " + arm.title }),
     arm.exploratory ? h("span", { class: "chip explore", text: "Exploratory, model " + arm.model }) : null,
-    h("span", { class: "chip", text: x.live ? "Computed now, seed " + run.seed : "Recorded trace, seed " + run.seed }),
+    h("span", { class: "chip", text: x.lab ? "Live on the lab, not a recorded result" : x.live ? "Computed now, seed " + run.seed : "Recorded trace, seed " + run.seed }),
     end ? h("span", { class: "chip " + (x.row.restored ? "ok" : "no"), text: x.row.restored ? "✓ User's service restored" : "✗ Handed to a human" }) : null,
     run.consistent ? null : h("span", { class: "chip no", text: "Trace does not match its recorded row" }),
     h("p", { class: "nt", text: arm.text }));
@@ -1029,6 +1038,51 @@ function show(view) {
   window.scrollTo(0, 0);
 }
 for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => { show(b.dataset.view); b.blur(); };
+// ---------- live mode: a fault injected into the running lab, the agent's steps shown as they are recorded ----------
+const LAB = { on: false, busy: false, healthy: true, session: "", arms: [], taus: [], seen: 0, x: null, t0: 0, note: "", timer: null };
+async function labProbe() {                                               // is a lab attached to the local server?
+  if (!location.protocol.startsWith("http")) return;
+  try { const info = await (await fetch("api/live/status", { cache: "no-store" })).json();
+    Object.assign(LAB, { on: !!info.available, healthy: info.healthy !== false, session: info.session || "", arms: info.arms || [], taus: info.taus || [] });
+    if (info.busy && !LAB.busy) labFollow();                              // the page was reloaded during a live incident
+  } catch (e) { /* no server: no live mode */ }
+  if (typeof OPS !== "undefined") OPS.sync();
+}
+function labNew(arm, tau, seed) {                                         // an empty incident that the events fill in
+  const run = { id: "live-lab", arm, instance: -1, tau, seed, steps: [], pending: true, phases: [], running: null, row: null };
+  return { arm, run, lab: true, row: { n_users: 0, cost_outage_s: 0, t_restore_s: 1, cost_total_s: 0 }, omega: 0 };
+}
+async function labStart() {                                               // the button: inject the chosen fault now
+  if (!LAB.on || LAB.busy) return;
+  const arm = LAB.arms.includes(S.arm) ? S.arm : "E", tau = LAB.taus.includes(S.tau) ? S.tau : "0.9", seed = 1000 + Math.floor(Math.random() * 900);
+  stop(); LAB.note = "";
+  try {
+    const resp = await fetch("api/live/start?" + new URLSearchParams({ fault: S.fault, arm, tau, seed: String(seed) }), { method: "POST" });
+    const got = await resp.json(); if (!resp.ok) throw new Error(got.error || resp.statusText);
+  } catch (err) { LAB.note = "Live incident not started: " + err.message; if (typeof OPS !== "undefined") OPS.sync(); return; }
+  LAB.x = labNew(arm, tau, seed); labFollow();
+}
+function labFollow() {                                                    // poll the server until the lab is reset
+  LAB.busy = true; LAB.seen = 0; LAB.t0 = 0; if (!LAB.x) LAB.x = labNew(S.arm, S.tau, 0);
+  clearInterval(LAB.timer); LAB.timer = setInterval(labPoll, 300); labPoll();
+}
+async function labPoll() {
+  let got; try { got = await (await fetch("api/live/events?since=" + LAB.seen, { cache: "no-store" })).json(); } catch (e) { return; }
+  const x = LAB.x, run = x.run; LAB.seen += got.events.length;
+  for (const e of got.events) {
+    if (e.type === "phase" || e.type === "invisible" || e.type === "error" || e.type === "reset") run.phases.push({ name: e.type === "phase" ? e.name : e.type, text: e.text, t: e.t, bad: e.type === "error" || e.type === "invisible" || (e.type === "reset" && !e.ok) });
+    if (e.type === "injected") { run.instance = D.instances.push(e.instance) - 1; D.network.truth[run.instance] = e.truth; LAB.t0 = performance.now() - e.t * 1000; }
+    if (e.type === "ticket") { const inst = D.instances[run.instance]; inst.ticket_label = e.label; inst.ticket_output = e.output; x.omega = e.omega; }
+    if (e.type === "users") { x.row.n_users = e.n_users; x.row.cost_outage_s = x.omega * e.n_users; D.instances[run.instance].n_users = e.n_users; }   // costsAt reads the outage rate as cost_outage_s / t_restore_s
+    if (e.type === "running") run.running = { kind: e.kind, name: e.name };
+    if (e.type === "belief") run.belief = e.belief;                         // what the arm believes now, before its next action ends
+    if (e.type === "step") { run.steps.push(e.step); run.running = null; S.shown = [x]; S.pos = run.steps.length - 1; }
+    if (e.type === "row") { run.row = e.row; run.id = e.id; run.consistent = e.consistent; x.row = rowOf(run); run.pending = false; run.running = null; }
+    if (e.type === "reset") LAB.healthy = e.ok;
+  }
+  if (got.done) { clearInterval(LAB.timer); LAB.busy = false; run.pending = false; run.running = null; }
+  if (got.events.length || got.done) { if (run.steps.length) drawPlayer(); else if (typeof OPS !== "undefined") OPS.sync(); tick(); }
+}
 async function probe() {                                                  // is the local server there? Only asked when the page was served by it
   if (!location.protocol.startsWith("http")) return;
   try {
@@ -1049,7 +1103,7 @@ async function probe() {                                                  // is 
   document.getElementById("mode").setAttribute("data-tip", "Showing the traces recorded in the repository.\nRun: uv run python -m demo.serve to let the code decide again with any seed.");
   if (opts.notes && opts.notes !== "0") setNotes(true);
   drawResults(); drawEvidence();
-  await probe();
+  await probe(); labProbe();
   if (opts.fault) S.fault = opts.fault;
   if (opts.inst !== undefined) { S.inst = Number(opts.inst); if (D.instances[S.inst]) S.fault = D.instances[S.inst].fault; }
   if (opts.arm) S.arm = opts.arm;

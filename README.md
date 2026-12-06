@@ -34,7 +34,7 @@ The measured data is in `results/`, so the offline steps run without the lab. Ru
 repository root after `uv sync`.
 
 ```shell
-uv run pytest tests -q                                                    # 1,167 passed, 3 skipped, 1 expected failure (17 live tests deselected), about two minutes
+uv run pytest tests -q                                                    # 1,173 passed, 3 skipped, 1 expected failure (17 live tests deselected), about two minutes
 uv run python -m experiments.check_leakage                                # tuning and scoring data are separate
 uv run python -m experiments.e4_replay --taus 0.7,0.8,0.9,0.95,schedule   # E4: replay every arm on the scoring incidents
 uv run python -m experiments.e6_sensitivity                               # E6: the seven sensitivity analyses (item 4 takes about 20 minutes)

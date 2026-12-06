@@ -31,7 +31,7 @@ Frozen 2026-11-12, corrected 2026-12-05 (see `docs/DEVIATIONS.md` entries 27 to 
 | Live validation (E5) | 54 incidents = 9 faults × 2 × arms A, B, E at τ = 0.9; 0 failed, 0 invisible | `results/incidents_live.csv` |
 | Live check after the corrections | 12 incidents = 4 faults × 1 × arms A, B, E at τ = 0.9 on 2026-12-05; 12 restored, 0 measurement failures, `n_users` ≥ 1 on every row; kept apart from E5, used in no table (DEVIATIONS 32) | `results/live_check_20261205/incidents_live.csv` |
 | Sensitivity (E6) | 7 analyses | `results/sensitivity/` |
-| Tests | 1,167 passed, 3 skipped, 1 expected failure (17 deselected live tests) | `uv run pytest tests -q` |
+| Tests | 1,173 passed, 3 skipped, 1 expected failure (17 deselected live tests) | `uv run pytest tests -q` |
 | Deviations from the frozen design | 32 entries, each dated with its reason | `docs/DEVIATIONS.md` |
 
 ## 3. Existing similar works (numbers already checked in the research notes)
