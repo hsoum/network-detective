@@ -1,0 +1,15 @@
+instance_id,fault_id,repair,correct,rep,seconds,changed,settle_seconds,service_up,new_failures,verify_seconds,rollback_seconds,rollback_ok,cleanup_seconds,ts
+dns_service_down__pc_1_1_1_1__dns_server-__none__0,dns_service_down,repair_dns_service_down,True,0,2.765,True,0.000,True,,1.010,0.0,,0.000,1791989010.736
+dns_service_down__pc_2_1_1_1__dns_server-__none__1,dns_service_down,repair_dns_service_down,True,1,2.743,True,0.000,True,,1.133,0.0,,0.000,1791989030.255
+dns_service_down__pc_1_1_1_1__dns_server-__none__3,dns_service_down,repair_dns_service_down,True,2,2.691,True,0.000,True,,1.035,0.0,,0.000,1791989051.738
+dns_service_down__pc_1_1_1_1__dns_server-__none__0,dns_service_down,repair_dns_service_down,True,3,2.722,True,0.000,True,,1.022,0.0,,0.000,1791989072.032
+dns_service_down__pc_2_1_1_1__dns_server-__none__1,dns_service_down,repair_dns_service_down,True,4,2.554,True,0.000,True,,1.089,0.0,,0.000,1791989092.896
+dns_service_down__pc_1_1_1_1__dns_server-__none__0,dns_service_down,repair_host_incorrect_dns,False,0,0.141,False,60.000,False,,0.226,0.0,,0.000,1791989112.968
+dns_service_down__pc_2_1_1_1__dns_server-__none__1,dns_service_down,repair_dns_lookup_latency,False,0,0.088,False,60.000,False,,0.149,0.0,,0.000,1791989194.284
+dns_service_down__pc_1_1_1_1__dns_server-__none__3,dns_service_down,repair_netem_random_loss,False,0,7.905,False,60.000,False,,0.242,0.0,,0.000,1791989275.460
+dns_service_down__pc_1_1_1_1__dns_server-__none__0,dns_service_down,repair_link_packet_corruption,False,0,8.734,False,60.000,False,,0.164,0.0,,0.000,1791989363.199
+dns_service_down__pc_2_1_1_1__dns_server-__none__1,dns_service_down,repair_ospf_neighbor_missing,False,0,4.742,True,60.000,False,,0.200,0.0,,0.000,1791989452.008
+dns_service_down__pc_1_1_1_1__dns_server-__none__3,dns_service_down,repair_ospf_neighbor_missing,False,1,4.390,True,60.000,False,,0.160,0.0,,0.000,1791989536.021
+dns_service_down__pc_1_1_1_1__dns_server-__none__3,dns_service_down,repair_host_incorrect_gateway,False,0,0.132,False,60.000,False,,0.171,0.0,,0.000,1791989620.310
+dns_service_down__pc_1_1_1_1__dns_server-__none__0,dns_service_down,repair_link_capacity_bottleneck,False,0,7.296,False,60.000,False,,0.208,0.0,,0.000,1791989702.036
+dns_service_down__pc_2_1_1_1__dns_server-__none__1,dns_service_down,repair_incast_traffic_network_limitation,False,0,0.658,False,60.000,False,,0.140,0.0,,0.000,1791989789.893

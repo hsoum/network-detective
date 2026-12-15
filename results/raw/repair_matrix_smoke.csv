@@ -1,0 +1,2 @@
+instance_id,fault_id,repair,correct,rep,seconds,changed,settle_seconds,service_up,new_failures,verify_seconds,rollback_seconds,rollback_ok,cleanup_seconds,ts
+link_packet_corruption__pc_1_1_1_1__router_core_3-eth0__10pct__6,link_packet_corruption,repair_link_packet_corruption,True,0,54.923,True,0.000,True,,1.018,0.0,,0.000,1791991267.431
